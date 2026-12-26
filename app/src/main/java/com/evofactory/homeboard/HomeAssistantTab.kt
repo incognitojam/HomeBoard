@@ -1,4 +1,4 @@
-// Modified for HomeBoard One: restore misplaced control parameters and focus state.
+// Modified for HomeBoard One: restore control parameters and keep focused rows legible while pressed.
 package com.evofactory.homeboard
 
 import androidx.compose.animation.core.animateFloatAsState
@@ -1353,6 +1353,7 @@ private fun ToggleRow(connection: HaConnection, id: String, name: String?, modif
             // Drawn larger by rowHighlight
             focusedContainerColor = Color.Transparent,
             focusedContentColor = colors.inverseOnSurface,
+            pressedContentColor = colors.inverseOnSurface,
         ),
     ) {
         Row(
@@ -1408,6 +1409,7 @@ private fun SelectRow(connection: HaConnection, id: String, name: String?, modif
             // Drawn larger by rowHighlight
             focusedContainerColor = Color.Transparent,
             focusedContentColor = colors.inverseOnSurface,
+            pressedContentColor = colors.inverseOnSurface,
         ),
     ) {
         Row(
