@@ -29,6 +29,7 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -155,7 +156,7 @@ class MainActivity : ComponentActivity() {
                         }
                         return false
                     }
-                    Column(modifier = Modifier.fillMaxSize().onPreviewKeyEvent(::onRemoteButton)) {
+                    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp).onPreviewKeyEvent(::onRemoteButton)) {
                         HomeTopBar(
                             showFreeMemory = DebugOverlay.shown,
                             modifier = Modifier

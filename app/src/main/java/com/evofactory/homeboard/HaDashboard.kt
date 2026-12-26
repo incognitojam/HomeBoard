@@ -1,3 +1,4 @@
+// Modified for HomeBoard One: follow and evaluate dashboard state conditions.
 package com.evofactory.homeboard
 
 import androidx.compose.ui.graphics.Color
@@ -15,12 +16,22 @@ class HaDashboardInfo(val urlPath: String?, val title: String) {
  * cards give entities in place of their own, and the types of the cards it can't show, e.g.
  * markdown or custom cards, once each.
  */
-class HaDashboard(val views: List<DashboardView>, val names: Map<String, String>, val skipped: List<String>) {
+class HaDashboard(
+    val views: List<DashboardView>,
+    val names: Map<String, String>,
+    val skipped: List<String>,
+    val conditionIds: Set<String>,
+    private val conditionalConfig: JSONObject?,
+) {
+    // Keep the unfiltered board for subscriptions, including the contents of hidden cards.
+    fun visible(states: Map<String, String?>): HaDashboard =
+        conditionalConfig?.let { parseDashboard(it, states) } ?: this
+
     /** Every entity on it, to follow */
     val entityIds
-        get() = views.flatMap { view ->
+        get() = (views.flatMap { view ->
             view.cards.flatMap { card -> card.ids.filterNot { isGraphKey(it) || isTapKey(it) } + card.graphs.values.flatMap { graph -> graph.entities.map { it.id } } }
-        }.distinct()
+        } + conditionIds).distinct()
     val cardCount get() = views.sumOf { it.cards.size }
 
     /**
@@ -77,16 +88,36 @@ fun dashboardUrlPath(key: String): String? = key.ifEmpty { null }
  * it's alone. A gauge shows as a bar, in its colors, and a history graph as charts and timelines. The badges are a card at the top. Cards it can't show are listed in
  * [HaDashboard.skipped].
  */
-fun parseDashboard(config: JSONObject?): HaDashboard? {
+fun parseDashboard(config: JSONObject?, states: Map<String, String?>? = null): HaDashboard? {
     if (config == null || config.has("strategy")) return null
     val names = mutableMapOf<String, String>()
     val skipped = linkedSetOf<String>()
+    val conditionIds = mutableSetOf<String>()
+    fun visible(card: JSONObject): Boolean {
+        val conditions = if (card.optString("type") == "conditional") card.optJSONArray("conditions") else null
+        val rules = card.optJSONArray("visibility").objects() + conditions.objects()
+        return rules.all { rule ->
+            val id = rule.string("entity")
+            if ((rule.string("condition") ?: "state") != "state" || id == null || !rule.isNull("attribute")) {
+                skipped += "unsupported visibility condition"
+                return@all false
+            }
+            conditionIds += id
+            if (states == null) return@all true
+            val actual = states[id] ?: return@all false
+            val negate = !rule.isNull("state_not")
+            val expected = rule.opt(if (negate) "state_not" else "state")
+            val values = if (expected is JSONArray) expected.items() else listOf(expected)
+            if (values.any { it !is String && it !is Number && it !is Boolean }) return@all false
+            values.any { actual == it.toString() } != negate
+        }
+    }
     val views = config.optJSONArray("views").objects().mapIndexedNotNull { index, view ->
         if (view.has("strategy")) {
             skipped += "view built by Home Assistant"
             return@mapIndexedNotNull null
         }
-        val cards = CardBuilder("v$index", names, skipped)
+        val cards = CardBuilder("v$index", names, skipped, ::visible)
         // The view's badges first: entities shown at its top
         view.optJSONArray("badges")?.let { badges ->
             badges.items().forEach { cards.add(entityOf(it)) }
@@ -94,7 +125,7 @@ fun parseDashboard(config: JSONObject?): HaDashboard? {
         }
         // A section is one block, whatever it holds; so is each card of a view without sections
         view.optJSONArray("sections").objects().forEach { section ->
-            section.optJSONArray("cards").objects().forEach(cards::read)
+            if (visible(section)) section.optJSONArray("cards").objects().forEach(cards::read)
             cards.close()
         }
         view.optJSONArray("cards").objects().forEach { card ->
@@ -104,10 +135,16 @@ fun parseDashboard(config: JSONObject?): HaDashboard? {
         val title = view.string("title") ?: view.string("path") ?: "View ${index + 1}"
         DashboardView(view.string("path") ?: "$index", title, view.string("icon"), cards.cards).takeIf { it.cards.isNotEmpty() }
     }
-    return HaDashboard(views, names, skipped.toList())
+    return HaDashboard(views, names, skipped.toList(), conditionIds, config.takeIf { states == null && conditionIds.isNotEmpty() })
 }
 
-private class CardBuilder(private val prefix: String, private val names: MutableMap<String, String>, private val skipped: MutableSet<String>) {
+private class CardBuilder(
+    private val prefix: String,
+    private val names: MutableMap<String, String>,
+    private val skipped: MutableSet<String>,
+    private val visible: (JSONObject) -> Boolean,
+) {
+    private var block = 0
     val cards = mutableListOf<SensorCard>()
     private var title: CardTitle? = null
     private val ids = mutableListOf<String>()
@@ -117,6 +154,7 @@ private class CardBuilder(private val prefix: String, private val names: Mutable
     private val trends = mutableMapOf<Int, HaTrend>()
     private val presets = mutableMapOf<Int, List<String>>()
     private val labels = mutableMapOf<Int, String>()
+    private val icons = mutableMapOf<Int, String>()
     private val taps = mutableMapOf<Int, HaTap>()
     private val splits = mutableMapOf<Int, CardTitle>()
 
@@ -141,6 +179,7 @@ private class CardBuilder(private val prefix: String, private val names: Mutable
     fun add(id: String?, name: String?, tapAction: JSONObject?, icon: String?): Int? {
         val tap = parseTap(tapAction, id, icon)
         add(id, name)?.let { place ->
+            if (icon != null) icons[place] = icon
             if (tap != null) taps[place] = tap
             return place
         }
@@ -155,11 +194,12 @@ private class CardBuilder(private val prefix: String, private val names: Mutable
     fun close() {
         if (ids.isNotEmpty()) {
             cards += SensorCard(
-                "$prefix-${cards.size}", title?.text.orEmpty(), ids.toList(), subtitles.filterKeys { it < ids.size }, gauges.toMap(), graphs.toMap(),
+                "$prefix-$block", title?.text.orEmpty(), ids.toList(), subtitles.filterKeys { it < ids.size }, gauges.toMap(), graphs.toMap(),
                 titleIcon = title?.icon, titleSmall = title?.small == true, trends = trends.toMap(), presets = presets.toMap(), labels = labels.toMap(), taps = taps.toMap(),
-                splits = splits.filterKeys { it < ids.size },
+                icons = icons.toMap(), splits = splits.filterKeys { it < ids.size },
             )
         }
+        block++
         title = null
         ids.clear()
         subtitles.clear()
@@ -168,6 +208,7 @@ private class CardBuilder(private val prefix: String, private val names: Mutable
         trends.clear()
         presets.clear()
         labels.clear()
+        icons.clear()
         taps.clear()
         splits.clear()
     }
@@ -190,6 +231,7 @@ private class CardBuilder(private val prefix: String, private val names: Mutable
     }
 
     fun read(card: JSONObject) {
+        if (!visible(card)) return
         when (val type = card.optString("type")) {
             "heading" -> {
                 // "title" by default, or the smaller "subtitle"

@@ -1,3 +1,4 @@
+// Modified for HomeBoard One: format monetary readings for the TV.
 package com.evofactory.homeboard
 
 import java.io.IOException
@@ -10,6 +11,9 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.text.NumberFormat
+import java.util.Currency
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.CompletableDeferred
@@ -260,8 +264,23 @@ class HaEntity(
                 else -> state.words()
             }
             domain !in ValueDomains && unit == null -> state.words()
-            else -> listOfNotNull(state, unit).joinToString(" ")
+            else -> unit?.let { if (domain == "sensor" && it.matches(CurrencyCode)) monetaryReading(state, it) else "$state $it" } ?: state
         }
+}
+
+private val CurrencyCode = Regex("[A-Z]{3}")
+
+private fun monetaryReading(state: String, code: String): String {
+    val amount = state.toBigDecimalOrNull() ?: return "$state $code"
+    val currency = runCatching { Currency.getInstance(code) }.getOrNull() ?: return "$state $code"
+    val format = NumberFormat.getCurrencyInstance(if (code == "GBP") Locale.UK else Locale.getDefault())
+    format.currency = currency
+    val digits = currency.defaultFractionDigits
+    if (digits >= 0) {
+        format.minimumFractionDigits = digits
+        format.maximumFractionDigits = digits
+    }
+    return format.format(amount)
 }
 
 /** A state as words: "not_home" → "Not home" */

@@ -46,4 +46,11 @@ class ForecastTest {
         day.put("precipitation_probability", 35)
         assertEquals("14° / 6° · 35% rain", dailyOutlook(HaForecast(day), "mm"))
     }
+
+    @Test fun ongoingRainUsesFirstDryHourRatherThanAnnouncingMoreRain() {
+        val wet = listOf(hour(1, "rainy"), hour(2, "pouring"))
+        assertNull(rainOutlook(wet, now, format, "rainy"))
+        assertNull(rainOutlook(wet + hour(3, "snowy"), now, format, "rainy"))
+        assertEquals("Rain easing around 01:00", rainOutlook(wet + hour(3, "cloudy"), now, format, "rainy"))
+    }
 }

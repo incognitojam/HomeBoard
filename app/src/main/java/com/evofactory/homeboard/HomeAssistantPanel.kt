@@ -505,9 +505,10 @@ fun SensorReading(
     name: String? = null,
     iconColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     modifier: Modifier = Modifier,
+    icon: String? = entity?.icon.orEmpty(),
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        MdiIcon(entity?.icon ?: "", color = iconColor)
+        if (icon != null) MdiIcon(icon, color = iconColor)
         Text(
             name ?: entity?.name ?: id,
             style = HomeBody,

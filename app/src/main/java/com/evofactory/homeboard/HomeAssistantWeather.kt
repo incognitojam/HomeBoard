@@ -34,9 +34,21 @@ internal fun forecastHours(hourly: List<HaForecast>, now: ZonedDateTime): List<H
         .sortedBy { it.time }.take(HOURS_SHOWN)
 }
 
-internal fun rainOutlook(hours: List<HaForecast>, now: ZonedDateTime, format: DateTimeFormatter): String? {
+private val RainConditions = setOf("rainy", "pouring", "lightning-rainy")
+private val DryConditions = setOf("clear-night", "cloudy", "fog", "partlycloudy", "sunny", "windy", "windy-variant")
+
+internal fun rainOutlook(
+    hours: List<HaForecast>,
+    now: ZonedDateTime,
+    format: DateTimeFormatter,
+    current: String? = null,
+): String? {
+    if (current in RainConditions) {
+        val change = hours.firstOrNull { it.time?.isAfter(now) == true && it.condition !in RainConditions }
+        return if (change?.condition in DryConditions) "Rain easing around ${change?.time?.format(format)}" else null
+    }
     val next = hours.firstOrNull {
-        it.time?.isAfter(now) == true && it.condition in setOf("rainy", "pouring", "lightning-rainy")
+        it.time?.isAfter(now) == true && it.condition in RainConditions
     } ?: return null
     val label = when (next.condition) {
         "pouring" -> "Heavy rain"
@@ -68,7 +80,7 @@ fun WeatherReading(entity: HaEntity?, hourly: List<HaForecast>?, daily: List<HaF
     val hours = forecastHours(hourly.orEmpty(), now)
     val format = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "ha")
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
-    val summary = rainOutlook(hours, now, format) ?: today?.let {
+    val summary = rainOutlook(hours, now, format, entity?.state) ?: today?.let {
         dailyOutlook(it, entity?.attributes?.optString("precipitation_unit").orEmpty().ifEmpty { "mm" })
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

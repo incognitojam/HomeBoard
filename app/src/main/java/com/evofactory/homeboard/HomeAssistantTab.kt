@@ -113,6 +113,7 @@ class SensorCard(
     val trends: Map<Int, HaTrend> = emptyMap(),
     val presets: Map<Int, List<String>> = emptyMap(),
     val labels: Map<Int, String> = emptyMap(),
+    val icons: Map<Int, String> = emptyMap(),
     // What OK runs, by place in [ids], where the dashboard gives it an action to run: shown as a
     // button. A button without an entity is a "tap:" key in [ids] (see isTapKey).
     val taps: Map<Int, HaTap> = emptyMap(),
@@ -249,7 +250,9 @@ fun HaAssistantTab(
     shownView: String? = null,
     onShowView: ((String) -> Unit)? = null,
 ) {
-    val board = connection.dashboard(dashboard)
+    val source = connection.dashboard(dashboard)
+    val states = source?.conditionIds?.associateWith { connection.entities[it]?.state }.orEmpty()
+    val board = remember(source, states) { source?.visible(states) }
     val missing = connection.dashboardMissing(dashboard)
     val reading = dashboard != null && board == null && !missing
     val prompt = when {
@@ -273,7 +276,7 @@ fun HaAssistantTab(
         return
     }
     val entities = connection.entities
-    var viewKey by remember(board) { mutableStateOf<String?>(null) }
+    var viewKey by remember(source) { mutableStateOf<String?>(null) }
     // With something before the columns (the Home tab's camera), every view's cards follow each
     // other, without the views' names above them
     val views = board?.viewsLedBy(leadView).orEmpty().let { all ->
@@ -297,9 +300,14 @@ fun HaAssistantTab(
     LaunchedEffect(viewIndex) { scroll.scrollTo(0) }
     // The card whose buttons the remote moves between, after OK on it; Back leaves it
     var entered by remember(HomePress.count, settingsPresses) { mutableStateOf<String?>(null) }
+    if (entered != null && cards.none { card ->
+            card.key == entered && card.ids.indices.any { card.isButton(it, entities) }
+        }) {
+        LaunchedEffect(entered) { entered = null }
+    }
     val message = haStatusMessage(connection)
         ?: "This dashboard is built by Home Assistant itself: your selection shows instead".takeIf { missing }
-        ?: "Nothing on this dashboard can be shown here".takeIf { board != null && views.isEmpty() }
+        ?: "Nothing on this dashboard can be shown here".takeIf { board != null && views.isEmpty() && source?.conditionIds.isNullOrEmpty() }
     val density = LocalDensity.current
     Column(
         modifier = modifier
@@ -948,6 +956,13 @@ private fun CardContent(
     }
 }
 
+internal fun SensorCard.readingIcon(position: Int, places: IntRange, heading: CardTitle?, fallback: String?): String? {
+    val icon = icons[position] ?: fallback.orEmpty()
+    return icon.takeUnless {
+        places.first == places.last && heading?.icon?.substringAfter(':') == it.substringAfter(':')
+    }
+}
+
 /** The entities at [places] in [card], under [heading], with their parts' headings */
 @Composable
 private fun CardPart(
@@ -999,7 +1014,10 @@ private fun CardPart(
             when {
                 gauge != null -> GaugeReading(id, connection.entities[id], name, gauge)
                 trend != null -> TrendReading(connection, id, name, trend)
-                else -> SensorReading(id, connection.entities[id], name, modifier = Modifier.heightIn(min = CardRow))
+                else -> SensorReading(
+                    id, connection.entities[id], name, modifier = Modifier.heightIn(min = CardRow),
+                    icon = card.readingIcon(position, places, heading, connection.entities[id]?.icon),
+                )
             }
             continue
         }
