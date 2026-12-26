@@ -1,3 +1,4 @@
+// Modified for HomeBoard One: enlarge apps and outline focus.
 package com.evofactory.homeboard
 
 import androidx.compose.foundation.BorderStroke
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -83,19 +83,17 @@ val PanelItemSpacing = 12.dp
 // counts towards the margins around the row
 val TileGrowRoom = 12.dp
 
-// 5 full tiles plus half of the next one, so it's obvious the row scrolls
-private const val VisibleTiles = 5.5f
+// 4 full tiles plus half of the next one, so it's obvious the row scrolls
+private const val VisibleTiles = 4.5f
 
-// The selection moves freely between these two of the 5 full tiles (0-based slots). Going past the
+// The selection moves freely between these two of the 4 full tiles (0-based slots). Going past the
 // last one, or back past the first one, scrolls the row instead by one tile.
-internal const val FocusSlot = 2
-internal const val LastFocusSlot = 3
+internal const val FocusSlot = 1
+internal const val LastFocusSlot = 2
 
 private val MoveHighlight = Color(0xFF60A5FA)
 
-private const val NO_ALERTS_TILE_KEY = "no-recent-alerts"
-
-/** 5.5 tiles fit across a screen this wide, see [VisibleTiles] */
+/** 4.5 tiles fit across a screen this wide, see [VisibleTiles] */
 internal fun tileWidth(maxWidth: Dp): Dp = (maxWidth - EdgePadding - TileSpacing * VisibleTiles.toInt()) / VisibleTiles
 
 /** Scrolls only when the selected item would start before [firstPx] or after [lastPx] */
@@ -183,23 +181,9 @@ fun AppRow(
     onHide: (InstalledApp) -> Unit,
     onUnhide: (InstalledApp) -> Unit,
     onReorder: (List<InstalledApp>) -> Unit,
-    // Where up goes from the tile on screen in this 0-based slot
-    upFocus: (slot: Int) -> FocusRequester,
-    // Where down goes from any tile
-    downFocus: FocusRequester,
-    // Focuses the tile that was left
-    rowFocus: FocusRequester,
     // Each time this goes up, the selection goes to the first tile
     goToFirstTile: Int,
     onFirstTileSelected: (Boolean) -> Unit,
-    // An app tile other than the first is selected
-    onOtherTileSelected: (Boolean) -> Unit,
-    // Shows the "No Recent Alerts" tile in front of the apps, which isn't their first tile
-    showNoAlertsTile: Boolean,
-    // Before Frigate is set up, the same tile offers to set it up
-    noAlertsLabel: String = "No Recent Alerts",
-    onNoAlertsClick: () -> Unit,
-    onNoAlertsSelected: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -226,16 +210,7 @@ fun AppRow(
 
     var selectedKey by remember { mutableStateOf<String?>(null) }
     val firstTileSelected = selectedKey != null && selectedKey == shown.firstOrNull()?.key
-    val otherTileSelected = selectedKey != null && !firstTileSelected
-    SideEffect {
-        onFirstTileSelected(firstTileSelected)
-        onOtherTileSelected(otherTileSelected)
-    }
-    val tilesBeforeApps = if (showNoAlertsTile) 1 else 0
-    LaunchedEffect(showNoAlertsTile) {
-        // The row keeps to the tile it started on: bring the new one in front of it into view
-        if (showNoAlertsTile && listState.firstVisibleItemIndex <= 1 && listState.firstVisibleItemScrollOffset == 0) listState.scrollToItem(0)
-    }
+    SideEffect { onFirstTileSelected(firstTileSelected) }
     LaunchedEffect(goToFirstTile) {
         if (goToFirstTile > 0) pendingFocus = shown.firstOrNull()?.let { FocusRequest(it.key, ScrollPosition(0, 0)) }
     }
@@ -256,9 +231,9 @@ fun AppRow(
         if (index < 0) return@LaunchedEffect
         when {
             request.keep != null -> listState.scrollToItem(request.keep.index, request.keep.offset)
-            listState.layoutInfo.visibleItemsInfo.none { it.index == index + tilesBeforeApps } ->
+            listState.layoutInfo.visibleItemsInfo.none { it.index == index } ->
                 // Putting the tile FocusSlot places earlier at the start lands this one in the middle slot
-                listState.scrollToItem((index + tilesBeforeApps - FocusSlot).coerceAtLeast(0))
+                listState.scrollToItem((index - FocusSlot).coerceAtLeast(0))
         }
         withFrameNanos { } // let the row lay out there, so the tile is composed and focusable
         val requester = focusRequesters[request.key]
@@ -277,7 +252,7 @@ fun AppRow(
         // Only among visible apps: hidden ones stay at the end
         if (from < 0 || to !in list.indices) return
         moveOrder = list.toMutableList().apply { add(to, removeAt(from)) }
-        scope.launch { listState.animateScrollToItem((to + tilesBeforeApps - FocusSlot).coerceAtLeast(0)) }
+        scope.launch { listState.animateScrollToItem((to - FocusSlot).coerceAtLeast(0)) }
     }
 
     fun endMove(save: Boolean) {
@@ -357,27 +332,11 @@ fun AppRow(
             LazyRow(
                 state = listState,
                 // Coming back down from the cog lands on the tile that was left, not the one nearest the cog
-                modifier = Modifier.focusRequester(rowFocus).focusRestorer(),
+                modifier = Modifier.focusRestorer(),
                 // Vertical padding leaves room for the focused tile to grow without being clipped
                 contentPadding = PaddingValues(horizontal = EdgePadding, vertical = TileGrowRoom),
                 horizontalArrangement = Arrangement.spacedBy(TileSpacing),
             ) {
-                if (showNoAlertsTile) {
-                    item(key = NO_ALERTS_TILE_KEY) {
-                        NoAlertsTile(
-                            width = tileWidth,
-                            label = noAlertsLabel,
-                            onClick = onNoAlertsClick,
-                            modifier = Modifier
-                                .onFocusChanged { onNoAlertsSelected(it.hasFocus) }
-                                .focusProperties {
-                                    up = upFocus(listState.slotOnScreen(NO_ALERTS_TILE_KEY))
-                                    down = downFocus
-                                    left = FocusRequester.Cancel
-                                },
-                        )
-                    }
-                }
                 items(shown, key = { it.key }) { app ->
                     val requester = focusRequesters.getOrPut(app.key) { FocusRequester() }
                     val moving = app.key == movingKey
@@ -409,10 +368,8 @@ fun AppRow(
                                 },
                             )
                             .focusProperties {
-                                up = upFocus(listState.slotOnScreen(app.key))
-                                down = downFocus
-                                // Past the ends the search would otherwise jump down to the row below
-                                if (app == shown.first() && !showNoAlertsTile) left = FocusRequester.Cancel
+                                down = FocusRequester.Cancel
+                                if (app == shown.first()) left = FocusRequester.Cancel
                                 if (app == shown.last()) right = FocusRequester.Cancel
                             }
                             .then(if (moving) Modifier.onPreviewKeyEvent(::onMoveKey) else Modifier),
@@ -445,21 +402,6 @@ fun showHiddenAction(showHidden: Boolean, hiddenCount: Int, onClick: () -> Unit)
     onClick = onClick,
 )
 
-/** Says Frigate has nothing to show, where the row of alerts would otherwise be above the tiles, or offers to set it up */
-@Composable
-private fun NoAlertsTile(width: Dp, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Card(onClick = onClick, modifier = modifier.width(width).aspectRatio(16f / 9f)) {
-        Column(
-            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(8.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            MdiIcon("mdi:cctv", size = 40.dp)
-            Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-        }
-    }
-}
-
 @Composable
 private fun AppTile(
     app: InstalledApp,
@@ -483,7 +425,7 @@ private fun AppTile(
             border = if (moving) {
                 CardDefaults.border(focusedBorder = Border(BorderStroke(4.dp, MoveHighlight)))
             } else {
-                CardDefaults.border()
+                CardDefaults.border(focusedBorder = Border(BorderStroke(4.dp, Color.White)))
             },
             modifier = Modifier.fillMaxSize(),
         ) {

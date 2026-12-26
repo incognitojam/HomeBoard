@@ -1,3 +1,4 @@
+// Modified for HomeBoard One: seed the editable app order and hidden list.
 package com.evofactory.homeboard
 
 import android.content.Context
@@ -18,7 +19,8 @@ class LauncherPrefs(context: Context) {
 
     /** Package names of hidden apps, in the order they were hidden */
     var hidden: List<String>
-        get() = readList("hidden_list").ifEmpty {
+        get() = if (!prefs.contains("hidden_list") && !prefs.contains("hidden")) listOf("com.tailscale.ipn")
+        else readList("hidden_list").ifEmpty {
             // Earlier versions stored an unordered set
             prefs.getStringSet("hidden", null)?.sorted() ?: emptyList()
         }
@@ -318,8 +320,13 @@ class LauncherPrefs(context: Context) {
 
 /** Applies the saved order and drops hidden apps; apps not ordered yet (e.g. newly installed) go last. */
 fun arrange(apps: List<InstalledApp>, order: List<String>, hidden: List<String>): List<InstalledApp> {
+    // Labels cover store and sideloaded variants. A saved arrangement uses stable package names.
+    val preferred = listOf("BBC iPlayer", "iPlayer", "SmartTube", "Jellyfin", "ITVX", "Channel 4", "Spotify")
     val rank = order.withIndex().associate { (index, key) -> key to index }
     val hiddenKeys = hidden.toSet()
     // sortedBy is stable, so unranked apps keep their alphabetical order
-    return apps.filter { it.key !in hiddenKeys }.sortedBy { rank[it.key] ?: Int.MAX_VALUE }
+    return apps.filter { it.key !in hiddenKeys }.sortedBy { app ->
+        if (order.isNotEmpty()) rank[app.key] ?: Int.MAX_VALUE
+        else preferred.indexOfFirst { app.label.startsWith(it, ignoreCase = true) }.takeIf { it >= 0 } ?: Int.MAX_VALUE
+    }
 }

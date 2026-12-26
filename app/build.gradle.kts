@@ -1,3 +1,4 @@
+// Modified for HomeBoard One: separate installation identity and bundled notices.
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -14,7 +15,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.evofactory.homeboard"
+        applicationId = "io.github.incognitojam.homeboard"
         minSdk = 28 // Android 9
         targetSdk = 36
         versionCode = 46
@@ -69,4 +70,20 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Android's own org.json is only a stub in unit tests
     testImplementation("org.json:json:20250517")
+}
+
+abstract class LauncherNotices : DefaultTask() {
+    @get:OutputDirectory abstract val output: DirectoryProperty
+    @get:InputFiles abstract val notices: ConfigurableFileCollection
+
+    @TaskAction fun copyNotices() {
+        notices.forEach { it.copyTo(output.file(it.name).get().asFile, overwrite = true) }
+    }
+}
+
+val launcherNotices = tasks.register<LauncherNotices>("launcherNotices") {
+    notices.from(rootProject.files("LICENSE", "NOTICE"))
+}
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(launcherNotices, LauncherNotices::output)
 }

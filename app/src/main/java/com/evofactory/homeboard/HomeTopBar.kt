@@ -1,3 +1,4 @@
+// Modified for HomeBoard One: keep actions, settings and clock.
 package com.evofactory.homeboard
 
 import android.app.ActivityManager
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -25,9 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -47,44 +44,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * What the screen above the apps shows. [color]: the remote's colour button that opens it,
- * softened, for the open tab's underline; unspecified for none, underlined in the text's colour.
- */
-enum class HomeTab(val label: String, val color: Color) {
-    /** The main camera and Home Assistant */
-    Home("Home", Color(0xFFD9605A)),
-
-    /** All the cameras' last pictures */
-    Cameras("Cameras", Color(0xFF5FB36A)),
-
-    /** Frigate's latest alerts, detections and saved clips */
-    Alerts("Clips", Color(0xFFD9B84A)),
-
-    /** Every chosen Home Assistant sensor and action, in a card per room */
-    Assistant("Assistant", Color(0xFF5A8FD9)),
-
-    /** Home Assistant's notifications */
-    HaAlerts("Notifications", Color.Unspecified),
-}
-
-/** The top bar: tabs on the left; free memory, action buttons, the settings cog and the time on the right. */
 @Composable
 fun HomeTopBar(
-    tab: HomeTab,
-    onTabChange: (HomeTab) -> Unit,
-    secondTabFocus: FocusRequester,
-    homeTabFocus: FocusRequester,
-    alertsTabFocus: FocusRequester,
-    assistantTabFocus: FocusRequester,
-    haAlertsTabFocus: FocusRequester,
-    // In a badge after the Notifications tab's name, unless 0
-    haAlertCount: Int,
-    onHomeTabSelected: (Boolean) -> Unit,
     showFreeMemory: Boolean,
     modifier: Modifier = Modifier,
-    // The Clips tab goes when the Frigate dialog has turned all its lists off, the Alerts tab without Home Assistant
-    tabs: List<HomeTab> = HomeTab.entries,
     actions: @Composable RowScope.() -> Unit = {},
     settings: @Composable () -> Unit,
 ) {
@@ -93,22 +56,6 @@ fun HomeTopBar(
         horizontalArrangement = Arrangement.spacedBy(PanelItemSpacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        tabs.forEach { entry ->
-            TabButton(
-                entry.label,
-                badge = if (entry == HomeTab.HaAlerts) haAlertCount else 0,
-                selected = entry == tab,
-                underline = entry.color,
-                onSelect = { onTabChange(entry) },
-                modifier = when (entry) {
-                    HomeTab.Home -> Modifier.focusRequester(homeTabFocus).onFocusChanged { onHomeTabSelected(it.hasFocus) }
-                    HomeTab.Cameras -> Modifier.focusRequester(secondTabFocus)
-                    HomeTab.Alerts -> Modifier.focusRequester(alertsTabFocus)
-                    HomeTab.Assistant -> Modifier.focusRequester(assistantTabFocus)
-                    HomeTab.HaAlerts -> Modifier.focusRequester(haAlertsTabFocus)
-                },
-            )
-        }
         // Measured last, so the cog and the clock always keep their room
         Row(
             modifier = Modifier.weight(1f).fillMaxHeight(),

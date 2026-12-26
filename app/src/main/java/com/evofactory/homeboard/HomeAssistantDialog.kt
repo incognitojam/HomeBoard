@@ -1,3 +1,4 @@
+// Modified for HomeBoard One: offer one dashboard picker.
 package com.evofactory.homeboard
 
 import androidx.compose.foundation.layout.Arrangement
@@ -55,15 +56,15 @@ import kotlinx.coroutines.launch
  * choosing sensors and actions, and their order, then the name this TV has in Home Assistant
  */
 private enum class HaTab(val label: String) {
-    Home("Home Tab"), Dashboard("Assistant Tab"), Sensors("Sensors"), Actions("Actions"), Order("Order"), Device("Device")
+    Dashboard("Dashboard"), Sensors("Sensors"), Actions("Actions"), Order("Order"), Device("Device")
 }
 
 /**
  * Home Assistant settings, in two steps: the address and how to log in (username and password, or
- * a long-lived token), then, once connected, three tabs: the sensors and weather to show, the
- * scenes, scripts and buttons, and the order of everything on the Assistant tab (see [sensorCards]). All of
+ * a long-lived token), then, once connected, choose the sensors and weather to show, the
+ * scenes, scripts and buttons, and the order of everything on the home screen (see [sensorCards]). All of
  * it shows there; the actions also chosen for the top bar, at most [MAX_HA_ACTIONS], are its
- * buttons too, in the same order. The first tab, "Assistant Tab", can have the Assistant tab show one of Home
+ * buttons too, in the same order. The first tab, "Dashboard", can have the home screen show one of Home
  * Assistant's dashboards instead (see [parseDashboard]). Once set up, it opens on the second step, connecting with the
  * saved login; if that fails, it goes back to logging in. The password isn't kept: logging in gives
  * the TV a refresh token, which shows in the Home Assistant profile and is ended when it's
@@ -109,20 +110,15 @@ fun HomeAssistantDialog(
     // Set while Home Assistant waits for the two-factor code
     var codeFlow by remember { mutableStateOf<String?>(null) }
     var code by remember { mutableStateOf("") }
-    // Everything chosen, in its order on the Assistant tab, and the actions also in the top bar
+    // Everything chosen, in its order on the home screen, and the actions also in the top bar
     var selected by remember { mutableStateOf(initialEntities) }
     var topBar by remember { mutableStateOf(initialTopBar.filter { it in initialEntities }) }
-    // The dashboard the Assistant tab shows (see [HaDashboardInfo.key]), null for the choice above,
+    // The dashboard the home screen shows (see [HaDashboardInfo.key]), null for the choice above,
     // and Home Assistant's dashboards, each read if it can be
     var dashboard by remember { mutableStateOf(initialDisplay.dashboard) }
-    // The alerts, apps and Continue Watching below the Assistant tab's cards
-    var bottomRow by remember { mutableStateOf(initialDisplay.bottomRow) }
-    // Each section in a column of its own on the Assistant tab
+    // Each section in a column of its own on the home screen
     var sectionColumns by remember { mutableStateOf(initialDisplay.sectionColumns) }
-    // The same for the Home tab's panel, next to the camera
-    var homeDashboard by remember { mutableStateOf(initialDisplay.homeDashboard) }
-    var homeColumns by remember { mutableStateOf(initialDisplay.homeColumns) }
-    // The view of the Assistant tab's dashboard shown first, null for its first one
+    // The view of the home screen's dashboard shown first, null for its first one
     var leadView by remember { mutableStateOf(initialDisplay.leadView) }
     var boards by remember { mutableStateOf<List<Pair<HaDashboardInfo, HaDashboard?>>>(emptyList()) }
     // The connected Home Assistant and what can be picked on it; set = second step, choosing
@@ -132,7 +128,7 @@ fun HomeAssistantDialog(
     var status by remember { mutableStateOf<String?>(null) }
     // Logging in here, rather than using the saved login
     var showLogin by remember { mutableStateOf(!initialServer.isSet || loginRejected) }
-    var tab by remember { mutableStateOf(HaTab.Home) }
+    var tab by remember { mutableStateOf(HaTab.Dashboard) }
     // The Order tab's row being moved, if any
     var movingKey by remember { mutableStateOf<String?>(null) }
     var sensorQuery by remember { mutableStateOf("") }
@@ -153,7 +149,6 @@ fun HomeAssistantDialog(
     val sensorFocus = remember { ListFocus() }
     val actionFocus = remember { ListFocus() }
     val dashboardFocus = remember { ListFocus() }
-    val homeFocus = remember { ListFocus() }
     val orderFocus = remember { ListFocus() }
     val deviceFocus = remember { ListFocus() }
     // Without a password, the saved login is used (if it's for this username)
@@ -405,7 +400,7 @@ fun HomeAssistantDialog(
 
     TopDialog(
         title = "Home Assistant",
-        // Room for its six tabs, Log out, Save and the X
+        // Room for its five tabs, Log out, Save and the X
         width = 800.dp,
         onDismiss = onDismiss,
         tabs = HaTab.entries.map { DialogTab(it.label, selected = it == tab) { tab = it } },
@@ -416,7 +411,7 @@ fun HomeAssistantDialog(
                 val ids = entities.map { it.id }.toSet()
                 val chosen = selected.filter { it in ids }
                 onSave(server, if (server.refreshToken.isEmpty()) "" else loginUsername, chosen, topBar.filter { it in chosen },
-                    HaDisplay(dashboard, bottomRow, sectionColumns, homeDashboard, homeColumns, leadView),
+                    HaDisplay(dashboard = dashboard, sectionColumns = sectionColumns, leadView = leadView),
                     deviceName.trim(),
                 )
                 unsavedLogin = null
@@ -432,9 +427,8 @@ fun HomeAssistantDialog(
                 HaTab.Dashboard -> dashboardFocus.currentOrNull(
                     listOf(MY_SELECTION) + boards.flatMap { (info, board) ->
                         listOf(info.key) + if (info.key == dashboard) board?.views.orEmpty().map { VIEW_ROW + it.key } else emptyList()
-                    } + BOTTOM_ROW + SECTION_COLUMNS,
+                    } + SECTION_COLUMNS,
                 )
-                HaTab.Home -> homeFocus.currentOrNull(listOf(MY_SELECTION) + boards.map { it.first.key } + SECTION_COLUMNS)
                 HaTab.Device -> deviceFocus.currentOrNull(listOf(DEVICE_NAME))
             }
         },
@@ -442,7 +436,7 @@ fun HomeAssistantDialog(
             when (tab) {
                 HaTab.Sensors -> sensorSearch
                 HaTab.Actions -> actionSearch
-                HaTab.Order, HaTab.Dashboard, HaTab.Home, HaTab.Device -> null
+                HaTab.Order, HaTab.Dashboard, HaTab.Device -> null
             }
         },
         hint = when (tab) {
@@ -454,7 +448,7 @@ fun HomeAssistantDialog(
                 movingKey != null -> "Up and down move it · OK keeps it there · Back cancels"
                 else -> "OK on a card's title moves the card, OK on an item moves it within its card"
             }
-            HaTab.Dashboard, HaTab.Home, HaTab.Device -> null
+            HaTab.Dashboard, HaTab.Device -> null
         },
     ) {
         when (tab) {
@@ -505,22 +499,9 @@ fun HomeAssistantDialog(
                 selectionDetail = "The sensors and actions chosen in the other tabs, in the Order tab's order, by room",
                 leadView = leadView,
                 onLeadViewChange = { leadView = it },
-                bottomRow = bottomRow,
-                onBottomRowChange = { bottomRow = it },
                 sectionColumns = sectionColumns,
                 onSectionColumnsChange = { sectionColumns = it },
                 rowModifier = { key -> dashboardFocus.row(key).ringToTop() },
-            )
-            HaTab.Home -> DashboardChoice(
-                boards = boards,
-                chosen = homeDashboard,
-                onChoose = { homeDashboard = it },
-                selectionDetail = "The weather and sensors chosen in the other tabs; OK on them opens the Assistant tab",
-                bottomRow = null,
-                onBottomRowChange = {},
-                sectionColumns = homeColumns,
-                onSectionColumnsChange = { homeColumns = it },
-                rowModifier = { key -> homeFocus.row(key).ringToTop() },
             )
             HaTab.Order -> SensorOrder(
                 rows = orderRows,
@@ -550,7 +531,7 @@ fun HomeAssistantDialog(
         // On the first tab, on what's chosen
         LaunchedEffect(Unit) {
             withFrameNanos { }
-            runCatching { homeFocus.requester(homeDashboard ?: MY_SELECTION).requestFocus() }
+            runCatching { dashboardFocus.requester(dashboard ?: MY_SELECTION).requestFocus() }
         }
     }
 }
@@ -739,11 +720,7 @@ private fun DeviceName(
 private const val MY_SELECTION = "my selection"
 
 /**
- * The Home Tab and Assistant Tab tabs: the selection made in the other tabs (as [selectionDetail] says),
- * or one of Home Assistant's [boards], each with what it can show. OK [onChoose]s one, by its key
- * (null for the selection). Those with nothing that can be shown aren't offered, unless chosen
- * already. Below them, switches for the [bottomRow] (alerts, apps, Continue Watching) below the
- * Assistant tab's cards, unless null, and for [sectionColumns].
+ * Choose the dashboard or the manually ordered selection and its layout.
  */
 @Composable
 private fun DashboardChoice(
@@ -751,8 +728,6 @@ private fun DashboardChoice(
     chosen: String?,
     onChoose: (String?) -> Unit,
     selectionDetail: String,
-    bottomRow: Boolean?,
-    onBottomRowChange: (Boolean) -> Unit,
     sectionColumns: Boolean,
     onSectionColumnsChange: (Boolean) -> Unit,
     rowModifier: (key: String) -> Modifier,
@@ -823,24 +798,13 @@ private fun DashboardChoice(
                 }
             }
         }
-        if (bottomRow != null) {
-            item(key = BOTTOM_ROW) {
-                ChoiceRow(
-                    "Show bottom row (Alerts / Apps / Continue watching)",
-                    "Below the cards, as on the other tabs. Off: the cards take the whole height.",
-                    checked = bottomRow,
-                    switch = true,
-                    modifier = rowModifier(BOTTOM_ROW).padding(top = 8.dp),
-                ) { onBottomRowChange(!bottomRow) }
-            }
-        }
         item(key = SECTION_COLUMNS) {
             ChoiceRow(
                 "Display sections as columns",
                 "Each section in a column of its own, scrolling sideways. Off: the sections fill as many columns as fit.",
                 checked = sectionColumns,
                 switch = true,
-                modifier = rowModifier(SECTION_COLUMNS).then(if (bottomRow == null) Modifier.padding(top = 8.dp) else Modifier),
+                modifier = rowModifier(SECTION_COLUMNS).padding(top = 8.dp),
             ) { onSectionColumnsChange(!sectionColumns) }
         }
     }
@@ -869,8 +833,6 @@ private suspend fun LazyListState.reveal(first: Int, last: Int) {
     if (firstItem == null || firstItem.offset < layoutInfo.viewportStartOffset) animateScrollToItem(first)
 }
 
-// The rows of the switches, after the dashboards
-private const val BOTTOM_ROW = "bottom_row"
 // Before a view's key: its row under the chosen dashboard
 private const val VIEW_ROW = "view:"
 
@@ -958,7 +920,7 @@ private class OrderRow(
     val focusable get() = !isCard || movable
 }
 
-/** The cards of the Assistant tab, each title followed by its entities; a weather card is only its title */
+/** The cards of the home screen, each title followed by its entities; a weather card is only its title */
 private fun orderRows(ids: List<String>, topBar: List<String>, entities: Map<String, HaEntity>): List<OrderRow> = buildList {
     val cards = sensorCards(ids, entities)
     cards.forEach { card ->

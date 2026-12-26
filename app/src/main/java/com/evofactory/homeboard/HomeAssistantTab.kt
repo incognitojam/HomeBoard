@@ -1,3 +1,4 @@
+// Modified for HomeBoard One: restore misplaced control parameters and focus state.
 package com.evofactory.homeboard
 
 import androidx.compose.animation.core.animateFloatAsState
@@ -234,6 +235,7 @@ fun HaAssistantTab(
     entityIds: List<String>,
     dashboard: String?,
     tabFocus: FocusRequester,
+    settingsPresses: Int,
     onSetUp: () -> Unit,
     modifier: Modifier = Modifier,
     // Each card (a dashboard's section, or a room) in a column of its own, scrolling sideways
@@ -299,7 +301,7 @@ fun HaAssistantTab(
     ScrollBackOnHomePress(scroll)
     LaunchedEffect(viewIndex) { scroll.scrollTo(0) }
     // The card whose buttons the remote moves between, after OK on it; Back leaves it
-    var entered by remember { mutableStateOf<String?>(null) }
+    var entered by remember(HomePress.count, settingsPresses) { mutableStateOf<String?>(null) }
     val message = haStatusMessage(connection)
         ?: "This dashboard is built by Home Assistant itself: your selection shows instead".takeIf { missing }
         ?: "Nothing on this dashboard can be shown here".takeIf { board != null && views.isEmpty() }
@@ -1156,6 +1158,7 @@ private fun ClimateReading(
     name: String?,
     configured: List<String>?,
     entered: Boolean,
+    raised: Boolean,
     requester: FocusRequester?,
     onFocused: () -> Unit,
 ) {
@@ -1165,7 +1168,6 @@ private fun ClimateReading(
     val entity = connection.entities[id]
     val presets = climatePresets(presetModes(entity), configured)
     val current = entity?.attributes?.optString("preset_mode")?.ifEmpty { null }
-    raised: Boolean,
     Column(Modifier.padding(bottom = if (presets.isEmpty()) 0.dp else CardBlockPad), verticalArrangement = Arrangement.spacedBy(CardUnderGap)) {
         // With presets under it, the row keeps only its space above the text
         SensorReading(id, entity, name, modifier = if (presets.isEmpty()) Modifier.heightIn(min = CardRow) else Modifier.padding(top = CardRowInset))
@@ -1179,6 +1181,7 @@ private fun ClimateReading(
             },
             landing = presets.indexOf(current).coerceAtLeast(0),
             entered = entered,
+            raised = raised,
             requester = requester,
             ready = connection.session != null,
             onFocused = onFocused,
@@ -1188,7 +1191,6 @@ private fun ClimateReading(
 
 /** A button in a [ButtonStrip]: lit in [fill], with [onFill] on it; a button not [enabled] is dimmed and OK does nothing */
 private class StripButton(
-            raised = raised,
     val icon: String,
     val label: String,
     val lit: Boolean = false,
@@ -1209,6 +1211,7 @@ private fun ButtonStrip(
     buttons: List<StripButton>,
     landing: Int,
     entered: Boolean,
+    raised: Boolean,
     requester: FocusRequester?,
     ready: Boolean,
     onFocused: () -> Unit,
@@ -1218,8 +1221,6 @@ private fun ButtonStrip(
     val requesters = remember(buttons.size) { buttons.map { FocusRequester() } }
     var focusedIndex by remember { mutableIntStateOf(-1) }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-    // On a raised card (gone into), whose background is RaisedSurface: the card's usual grey, darker
-    raised: Boolean,
         buttons.forEachIndexed { index, button ->
             val on = button.lit
             val active = ready && button.enabled
@@ -1284,6 +1285,7 @@ private fun CoverReading(
     id: String,
     name: String?,
     entered: Boolean,
+    raised: Boolean,
     requester: FocusRequester?,
     onFocused: () -> Unit,
 ) {
@@ -1293,7 +1295,6 @@ private fun CoverReading(
     val moves = coverMoves(entity)
     val state = entity?.state
     val attributes = entity?.attributes
-    raised: Boolean,
     val position = attributes?.takeIf { it.has("current_position") }?.optInt("current_position")
     val assumed = attributes?.optBoolean("assumed_state") == true
     val fullyOpen = if (position != null) position >= 100 else state == "open"
@@ -1319,6 +1320,7 @@ private fun CoverReading(
             },
             landing = moves.indexOf(CoverMove.Stop).coerceAtLeast(0),
             entered = entered,
+            raised = raised,
             requester = requester,
             ready = connection.session != null,
             onFocused = onFocused,
@@ -1328,7 +1330,6 @@ private fun CoverReading(
 
 /**
  * A light, switch, fan or input boolean: a sensor row with a switch at its end, showing whether
-            raised = raised,
  * it's on. Selected once in its card, OK switches it; greyed out until connected.
  */
 @Composable
@@ -1339,6 +1340,7 @@ private fun ToggleRow(connection: HaConnection, id: String, name: String?, modif
     val entity = connection.entities[id]
     val on = entity?.state == "on"
     val ready = connection.session != null
+    var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = { connection.toggle(id, scope, context) },
         // As wide as the card's padding allows, so its icon and text line up with the sensors' above and below
@@ -1348,7 +1350,6 @@ private fun ToggleRow(connection: HaConnection, id: String, name: String?, modif
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
             contentColor = if (ready) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.5f),
-    var focused by remember { mutableStateOf(false) }
             // Drawn larger by rowHighlight
             focusedContainerColor = Color.Transparent,
             focusedContentColor = colors.inverseOnSurface,
@@ -1395,6 +1396,7 @@ private fun SelectRow(connection: HaConnection, id: String, name: String?, modif
         runCatching { row.requestFocus() }
         refocus = false
     }
+    var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = { if (options.isNotEmpty()) menuOpen = true },
         modifier = modifier.focusRequester(row).onFocusChanged { focused = it.isFocused }.widenBy(ToggleRowInset).rowHighlight(focused, colors.onSurface),
@@ -1405,7 +1407,6 @@ private fun SelectRow(connection: HaConnection, id: String, name: String?, modif
             contentColor = if (ready) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.5f),
             // Drawn larger by rowHighlight
             focusedContainerColor = Color.Transparent,
-    var focused by remember { mutableStateOf(false) }
             focusedContentColor = colors.inverseOnSurface,
         ),
     ) {
