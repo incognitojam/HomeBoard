@@ -70,4 +70,22 @@ class DashboardReadingTest {
         assertEquals("mdi:timer", running.readingIcon(1, 0..1, heading, "mdi:clock"))
         assertEquals("mdi:timer", running.readingIcon(1, 1..1, null, "mdi:clock"))
     }
+
+    @Test fun splitHeadingsKeepTheirOwnControlsInOneColumn() {
+        val board = parseDashboard(JSONObject("""
+            {"views":[{"sections":[{"cards":[
+              {"type":"heading","heading":"Controls"},
+              {"type":"tile","entity":"switch.example"},
+              {"type":"heading","heading":"[Readings]"},
+              {"type":"tile","entity":"sensor.example"},
+              {"type":"heading","heading":"[Actions]"},
+              {"type":"button","entity":"script.example"},
+              {"type":"button","entity":"script.second"}
+            ]}]}]}
+        """))!!
+        val card = board.views.single().cards.single()
+        assertEquals(listOf("Controls", "Readings", "Actions"), card.parts.map { it.heading?.text })
+        assertEquals(3, card.parts.map { it.key }.distinct().size)
+        assertEquals(listOf(listOf(0), emptyList(), listOf(2, 3)), card.parts.map { card.buttons(it, emptyMap()) })
+    }
 }

@@ -1,4 +1,4 @@
-// Modified for HomeBoard One: style dashboard cards and keep focused controls legible.
+// Modified for HomeBoard One: style dashboard cards and focus each interactive card separately.
 package com.evofactory.homeboard
 
 import androidx.compose.animation.core.animateFloatAsState
@@ -124,9 +124,20 @@ class SensorCard(
     /** The card's own title, if it has one: a dashboard's cards can have none */
     val heading get() = if (title.isEmpty() && titleIcon == null) null else CardTitle(title, titleIcon, titleSmall)
 
+    // Keep the section in one column, but give each visible card its own remote controls.
+    internal val parts = (listOf(0) + splits.keys).distinct().sorted().mapIndexed { index, start ->
+        val end = splits.keys.filter { it > start }.minOrNull() ?: ids.size
+        CardPartRange("$key/$index", start until end, splits[start] ?: heading)
+    }
+
+    internal fun buttons(part: CardPartRange, entities: Map<String, HaEntity>) =
+        part.places.filter { isButton(it, entities) }
+
     /** A weather alone: shown as a weather card, with its forecast */
     val isWeather get() = ids.size == 1 && isHaWeather(ids.first()) && subtitles.isEmpty()
 }
+
+internal class CardPartRange(val key: String, val places: IntRange, val heading: CardTitle?)
 
 /**
  * Everything chosen as cards, grouped like Home Assistant's default dashboard: one per room, and
@@ -301,7 +312,7 @@ fun HaAssistantTab(
     // The card whose buttons the remote moves between, after OK on it; Back leaves it
     var entered by remember(HomePress.count, settingsPresses) { mutableStateOf<String?>(null) }
     if (entered != null && cards.none { card ->
-            card.key == entered && card.ids.indices.any { card.isButton(it, entities) }
+            card.parts.any { it.key == entered && card.buttons(it, entities).isNotEmpty() }
         }) {
         LaunchedEffect(entered) { entered = null }
     }
@@ -360,32 +371,37 @@ fun HaAssistantTab(
             }
             // One card, selected as a whole, with its buttons once gone into
             @Composable
-            fun Card(card: SensorCard, up: FocusRequester?, window: CardWindow?, minHeight: Dp? = null, maxHeight: Dp? = null) {
+            fun Card(card: SensorCard, up: FocusRequester?, window: CardWindow?, minHeight: Dp? = null, maxHeight: Dp? = null, horizontalScroll: Boolean = false) {
                 // Selection's weather cards have the weather's name as title, which its reading says already
                 val weather = card.ids.first().takeIf { card.isWeather && board == null }
-                AssistantCard(
-                    up = up,
-                    window = window,
-                    buttons = card.ids.indices.count { card.isButton(it, entities) },
-                    entered = entered == card.key,
-                    onEnter = { entered = card.key },
-                    onLeave = { entered = null },
-                    minHeight = minHeight,
-                    maxHeight = maxHeight,
-                    split = card.splits.isNotEmpty() && weather == null,
-                ) { raised, firstButton, onButtonFocused ->
-                    if (weather != null) {
-                        Box(Modifier.padding(vertical = CardBlockPad)) {
-                            WeatherReading(entities[weather], connection.hourly[weather], connection.daily[weather])
+                card.parts.forEachIndexed { index, part ->
+                    key(part.key) {
+                        val buttons = card.buttons(part, entities)
+                        AssistantCard(
+                            up = up.takeIf { index == 0 },
+                            window = window,
+                            buttons = buttons.size,
+                            entered = entered == part.key,
+                            onEnter = { entered = part.key },
+                            onLeave = { entered = null },
+                            minHeight = minHeight.takeIf { card.parts.size == 1 },
+                            maxHeight = maxHeight,
+                            horizontalScroll = horizontalScroll,
+                        ) { raised, firstButton, onButtonFocused ->
+                            if (weather != null) {
+                                Box(Modifier.padding(vertical = CardBlockPad)) {
+                                    WeatherReading(entities[weather], connection.hourly[weather], connection.daily[weather])
+                                }
+                            } else {
+                                CardPart(card, part.places, part.heading, connection, names, buttons, entered == part.key, raised, firstButton, onButtonFocused)
+                            }
                         }
-                    } else {
-                        CardContent(card, connection, names, entered == card.key, raised, firstButton, onButtonFocused)
                     }
                 }
             }
             if (sectionColumns) {
-                SectionColumns(cards, viewIndex, bottom, inset, cardsUp, leading, columnsFocus) { card, up, columnWindow, minHeight, maxHeight ->
-                    Card(card, up, columnWindow, minHeight, maxHeight)
+                SectionColumns(cards, viewIndex, bottom, inset, cardsUp, leading, columnsFocus) { card, up, columnWindow, minHeight, maxHeight, horizontalScroll ->
+                    Card(card, up, columnWindow, minHeight, maxHeight, horizontalScroll)
                 }
                 return@BoxWithConstraints
             }
@@ -447,7 +463,7 @@ private fun BoxWithConstraintsScope.SectionColumns(
     up: FocusRequester,
     leading: LeadingItem?,
     columnsFocus: FocusRequester?,
-    card: @Composable (SensorCard, FocusRequester?, CardWindow?, Dp?, Dp?) -> Unit,
+    card: @Composable (SensorCard, FocusRequester?, CardWindow?, Dp?, Dp?, Boolean) -> Unit,
 ) {
     val density = LocalDensity.current
     val viewHeight = constraints.maxHeight
@@ -553,7 +569,7 @@ private fun BoxWithConstraintsScope.SectionColumns(
                                 .padding(horizontal = sideRoom)
                                 .onFocusChanged { if (it.hasFocus) selected = index },
                         ) {
-                            card(item, up, null, leading.height, leading.height)
+                            card(item, up, null, leading.height, leading.height, sideways.maxValue > 0)
                         }
                     }
                     return@forEachIndexed
@@ -577,8 +593,9 @@ private fun BoxWithConstraintsScope.SectionColumns(
                                 .fadingEdges(scroll, bottom = bottom.fade)
                                 .verticalScroll(scroll)
                                 .padding(start = sideRoom, end = sideRoom, top = CardPeek, bottom = bottom.end),
+                            verticalArrangement = Arrangement.spacedBy(gap),
                         ) {
-                            card(item, up, window, fullHeight, null)
+                            card(item, up, window, fullHeight, null, sideways.maxValue > 0)
                         }
                     }
                 }
@@ -751,8 +768,7 @@ private fun AssistantCard(
     onLeave: () -> Unit,
     minHeight: Dp? = null,
     maxHeight: Dp? = null,
-    // The content draws its own cards (a block split by titles in [brackets]): no background or padding here
-    split: Boolean = false,
+    horizontalScroll: Boolean,
     content: @Composable (raised: Boolean, firstButton: FocusRequester, onButtonFocused: (Int) -> Unit) -> Unit,
 ) {
     val card = remember { FocusRequester() }
@@ -840,8 +856,8 @@ private fun AssistantCard(
             }
             .focusProperties {
                 if (up != null) this.up = up
-                // Inside, only the buttons take the selection
-                canFocus = !entered
+                // Readings need a stop only when the remote may need to scroll to reveal them.
+                canFocus = !entered && (buttons > 0 || horizontalScroll || (window?.scroll ?: inner).maxValue > 0)
             }
             .focusable()
             // Selected: a bright outline; gone into: a dim one, while its button is lit
@@ -853,8 +869,8 @@ private fun AssistantCard(
                 },
             )
             .heightIn(min = minHeight ?: Dp.Unspecified, max = maxHeight ?: Dp.Unspecified)
-            .then(if (split) Modifier else Modifier.background(if (entered) RaisedSurface else colors.surfaceVariant, shape))
-            .padding(horizontal = if (split) 0.dp else CardSidePadding, vertical = if (maxHeight != null || split) 0.dp else CardVertical),
+            .background(if (entered) RaisedSurface else colors.surfaceVariant, shape)
+            .padding(horizontal = CardSidePadding, vertical = if (maxHeight != null) 0.dp else CardVertical),
         verticalArrangement = Arrangement.spacedBy(CardItemGap),
     ) {
         if (maxHeight == null) {
@@ -866,10 +882,10 @@ private fun AssistantCard(
             CompositionLocalProvider(LocalBringIntoViewSpec provides MinimalScroll, LocalSidewaysFocus provides sideways) {
                 Column(
                     Modifier
-                        .then(if (split) Modifier else Modifier.widenBy(CardSidePadding))
+                        .widenBy(CardSidePadding)
                         .fadingEdges(inner)
                         .verticalScroll(inner)
-                        .padding(horizontal = if (split) 0.dp else CardSidePadding, vertical = if (split) 0.dp else CardVertical),
+                        .padding(horizontal = CardSidePadding, vertical = CardVertical),
                     verticalArrangement = Arrangement.spacedBy(CardItemGap),
                 ) {
                     content(entered, firstButton) { focusedButton = it }
@@ -914,48 +930,6 @@ private val ArrowDirections = mapOf(
 // The card gone into: a little larger, within the gap between columns
 private const val EnteredCardScale = 1.03f
 
-/**
- * A room's or a type's card, or a dashboard's block: its title, then its sensors, with its actions
- * as buttons among them, a step lighter on a [raised] card, which is lighter itself. A dashboard's
- * block can have headings within it, and weathers, shown with their forecast.
- */
-@Composable
-private fun CardContent(
-    card: SensorCard,
-    connection: HaConnection,
-    // The names a dashboard's cards give entities, for its history graphs' legends (its rows take theirs from card.labels)
-    names: Map<String, String>,
-    entered: Boolean,
-    raised: Boolean,
-    firstButton: FocusRequester,
-    onButtonFocused: (Int) -> Unit,
-) {
-    @Composable
-    fun Part(places: IntRange, heading: CardTitle?) =
-        CardPart(card, places, heading, connection, names, entered, raised, firstButton, onButtonFocused)
-    if (card.splits.isEmpty()) {
-        // A dashboard's cards can have no title
-        Part(card.ids.indices, card.heading)
-        return
-    }
-    // Split by titles in [brackets]: a card each, one under the other (AssistantCard draws none around them)
-    val starts = listOf(0) + card.splits.keys.sorted()
-    Column(verticalArrangement = Arrangement.spacedBy(PanelItemSpacing)) {
-        starts.forEachIndexed { index, start ->
-            val end = starts.getOrNull(index + 1) ?: card.ids.size
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(if (raised) RaisedSurface else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
-                    .padding(horizontal = CardSidePadding, vertical = CardVertical),
-                verticalArrangement = Arrangement.spacedBy(CardItemGap),
-            ) {
-                Part(start until end, if (index == 0) card.heading else card.splits[start])
-            }
-        }
-    }
-}
-
 internal fun SensorCard.readingIcon(position: Int, places: IntRange, heading: CardTitle?, fallback: String?): String? {
     val icon = icons[position] ?: fallback.orEmpty()
     return icon.takeUnless {
@@ -971,6 +945,7 @@ private fun CardPart(
     heading: CardTitle?,
     connection: HaConnection,
     names: Map<String, String>,
+    buttons: List<Int>,
     entered: Boolean,
     raised: Boolean,
     firstButton: FocusRequester,
@@ -985,10 +960,10 @@ private fun CardPart(
         // The name the dashboard gives it in this place
         val name = card.labels[position]
         // Its place among the buttons and switches, by position: an entity can show twice in a dashboard's block
-        val index = if (card.isButton(position, connection.entities)) (0 until position).count { card.isButton(it, connection.entities) } else -1
+        val index = buttons.indexOf(position)
         card.graphs[id]?.let { graph ->
             // Titled by the heading it's under in the card
-            val title = card.subtitles.filterKeys { it <= position }.maxByOrNull { it.key }?.value ?: card.heading
+            val title = card.subtitles.filterKeys { it in places.first..position }.maxByOrNull { it.key }?.value ?: heading
             Box(Modifier.padding(vertical = CardBlockPad)) {
                 HistoryGraph(
                     connection, graph, names, title = title?.text ?: "History",
