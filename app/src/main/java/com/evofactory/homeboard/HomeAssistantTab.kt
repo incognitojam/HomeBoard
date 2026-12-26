@@ -1353,7 +1353,7 @@ private fun ToggleRow(connection: HaConnection, id: String, name: String?, modif
         border = ClickableSurfaceDefaults.border(focusedBorder = HomeFocusBorder, pressedBorder = HomeFocusBorder),
     ) {
         Row(
-            modifier = Modifier.heightIn(min = 40.dp).padding(horizontal = ToggleRowInset, vertical = 4.dp),
+            modifier = Modifier.heightIn(min = CardRow).padding(horizontal = ToggleRowInset, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
