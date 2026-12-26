@@ -1,4 +1,4 @@
-// Modified for HomeBoard One: enlarge apps and outline focus.
+// Modified for HomeBoard One: fit six apps and outline focus.
 package com.evofactory.homeboard
 
 import androidx.compose.foundation.BorderStroke
@@ -74,7 +74,7 @@ val EdgePadding = 24.dp
 
 // Top of the top bar and its cog; windows with inputs open at this height, clear of the on-screen keyboard
 val TopPadding = EdgePadding
-internal val TileSpacing = EdgePadding
+internal val TileSpacing = 12.dp
 
 // Between items inside a panel (Home Assistant readings, camera thumbnails)
 val PanelItemSpacing = 12.dp
@@ -83,18 +83,14 @@ val PanelItemSpacing = 12.dp
 // counts towards the margins around the row
 val TileGrowRoom = 12.dp
 
-// 4 full tiles plus half of the next one, so it's obvious the row scrolls
-private const val VisibleTiles = 4.5f
-
-// The selection moves freely between these two of the 4 full tiles (0-based slots). Going past the
-// last one, or back past the first one, scrolls the row instead by one tile.
-internal const val FocusSlot = 1
-internal const val LastFocusSlot = 2
+private const val VisibleTiles = 6
+internal const val FocusSlot = 2
+internal const val LastFocusSlot = 3
 
 private val MoveHighlight = Color(0xFF60A5FA)
 
-/** 4.5 tiles fit across a screen this wide, see [VisibleTiles] */
-internal fun tileWidth(maxWidth: Dp): Dp = (maxWidth - EdgePadding - TileSpacing * VisibleTiles.toInt()) / VisibleTiles
+internal fun tileWidth(maxWidth: Dp): Dp =
+    (maxWidth - EdgePadding * 2 - TileSpacing * (VisibleTiles - 1)) / VisibleTiles
 
 /** Scrolls only when the selected item would start before [firstPx] or after [lastPx] */
 @OptIn(ExperimentalFoundationApi::class)
@@ -140,7 +136,7 @@ fun AppRowPlaceholder() {
             contentPadding = PaddingValues(horizontal = EdgePadding, vertical = TileGrowRoom),
             horizontalArrangement = Arrangement.spacedBy(TileSpacing),
         ) {
-            items(VisibleTiles.toInt() + 1) { index ->
+            items(VisibleTiles) { index ->
                 Card(
                     onClick = {},
                     modifier = Modifier

@@ -1,3 +1,4 @@
+// Modified for HomeBoard One: align sensor names and values with dashboard type.
 package com.evofactory.homeboard
 
 import android.content.Context
@@ -509,8 +510,8 @@ fun SensorReading(
         MdiIcon(entity?.icon ?: "", color = iconColor)
         Text(
             name ?: entity?.name ?: id,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = HomeBody,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -534,7 +535,7 @@ fun SensorReading(
                     append(unit)
                 }
             },
-            style = MaterialTheme.typography.titleMedium,
+            style = HomeBody.copy(fontWeight = FontWeight.Medium),
             maxLines = 1,
         )
     }

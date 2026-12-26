@@ -1,7 +1,14 @@
+// Modified for HomeBoard One: shared dashboard type and contrast.
 package com.evofactory.homeboard
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.darkColorScheme
+
+internal val HomeHeading = TextStyle(fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium)
+internal val HomeBody = TextStyle(fontSize = 16.sp, lineHeight = 20.sp)
 
 /**
  * The launcher's colors, dimmed for a dark room. The library's components read these too, so
@@ -12,14 +19,15 @@ import androidx.tv.material3.darkColorScheme
  * - border: the outline of the item the remote is on
  */
 val AppColorScheme = darkColorScheme(
-    surfaceVariant = Color(0xFF2B2A2F),
-    onSurface = Color(0xFFC4C1C6),
-    onSurfaceVariant = Color(0xFF9A979D),
-    inverseSurface = Color(0xFFC4C1C6),
+    surface = Color(0xFF141418),
+    surfaceVariant = Color(0xFF29292E),
+    onSurface = Color(0xFFECEBF0),
+    onSurfaceVariant = Color(0xFFBDBDC6),
+    inverseSurface = Color(0xFFECEBF0),
 )
 
 /** A step above surfaceVariant: menus over panels, buttons on dialogs, the card gone into */
-val RaisedSurface = Color(0xFF3D3C42)
+val RaisedSurface = Color(0xFF3B3B42)
 
 /** A step above RaisedSurface: buttons on a raised card */
 val HigherSurface = Color(0xFF504E55)

@@ -1,19 +1,25 @@
+// Modified for HomeBoard One: compact hourly outlook and a forecast-based rain summary.
 package com.evofactory.homeboard
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import java.time.LocalDate
+import kotlinx.coroutines.delay
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -21,60 +27,74 @@ import kotlin.math.roundToInt
 
 private const val HOURS_SHOWN = 6
 
-/**
- * A weather entity: the current conditions and temperature, today's high, low and rain (from the
- * daily forecast), then the next hours (from the hourly forecast). Each part is left out when
- * this weather service doesn't give it.
- */
+internal fun forecastHours(hourly: List<HaForecast>, now: ZonedDateTime): List<HaForecast> {
+    val start = now.truncatedTo(ChronoUnit.HOURS)
+    val end = now.plusHours(HOURS_SHOWN.toLong())
+    return hourly.filter { it.time != null && !it.time.isBefore(start) && !it.time.isAfter(end) }
+        .sortedBy { it.time }.take(HOURS_SHOWN)
+}
+
+internal fun rainOutlook(hours: List<HaForecast>, now: ZonedDateTime, format: DateTimeFormatter): String? {
+    val next = hours.firstOrNull {
+        it.time?.isAfter(now) == true && it.condition in setOf("rainy", "pouring", "lightning-rainy")
+    } ?: return null
+    val label = when (next.condition) {
+        "pouring" -> "Heavy rain"
+        "lightning-rainy" -> "Thunderstorms"
+        else -> "Rain"
+    }
+    val chance = next.rainPercent()?.let { " · $it%" }.orEmpty()
+    return "$label around ${next.time?.format(format)}$chance"
+}
+
+private fun HaForecast.rainPercent() = rainChance?.takeIf { it in 0.5..100.0 }?.roundToInt()
+
+internal fun dailyOutlook(today: HaForecast, unit: String): String {
+    val range = listOfNotNull(today.temperature, today.lowTemperature).joinToString(" / ", transform = ::degrees)
+    val rain = today.rainPercent()?.let { "$it% rain" }
+        ?: today.rain?.takeIf { it >= 0.05 }?.let { "${"%.1f".format(it)} $unit rain" }
+    return listOfNotNull(range.ifEmpty { null }, rain).joinToString(" · ")
+}
+
 @Composable
 fun WeatherReading(entity: HaEntity?, hourly: List<HaForecast>?, daily: List<HaForecast>?) {
-    val condition = entity?.state
-    val today = daily?.firstOrNull { it.time?.toLocalDate() == LocalDate.now() }
-    // From the current hour on
-    val now = ZonedDateTime.now().truncatedTo(ChronoUnit.HOURS)
-    val hours = hourly.orEmpty().filter { it.time?.isBefore(now) == false }.take(HOURS_SHOWN)
+    val now by produceState(ZonedDateTime.now()) {
+        while (true) {
+            value = ZonedDateTime.now()
+            delay(60_000 - System.currentTimeMillis() % 60_000)
+        }
+    }
+    val today = daily?.firstOrNull { it.time?.toLocalDate() == now.toLocalDate() }
+    val hours = forecastHours(hourly.orEmpty(), now)
+    val format = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "ha")
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
-    val rainUnit = entity?.attributes?.optString("precipitation_unit").orEmpty().ifEmpty { "mm" }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MdiIcon(weatherIcon(condition), size = 32.dp)
-            Text(entity?.temperature?.let(::degrees) ?: "—", style = MaterialTheme.typography.headlineSmall)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    weatherLabel(condition) ?: entity?.name ?: "",
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (today != null) {
-                    // e.g. "14° / 6° · rain 30 %" or "14° / 6° · no rain"; nothing about rain if the service doesn't say
-                    val range = listOfNotNull(today.temperature, today.lowTemperature).joinToString(" / ", transform = ::degrees)
-                    val rainToday = rain(today, rainUnit)?.let { "rain $it" }
-                        ?: "no rain".takeIf { today.rainChance != null || today.rain != null }
-                    Text(
-                        listOfNotNull(range.ifEmpty { null }, rainToday).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = dim,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+    val summary = rainOutlook(hours, now, format) ?: today?.let {
+        dailyOutlook(it, entity?.attributes?.optString("precipitation_unit").orEmpty().ifEmpty { "mm" })
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val condition = weatherLabel(entity?.state) ?: entity?.name.orEmpty()
+        Text(
+            "${entity?.temperature?.let(::degrees) ?: "—"}  $condition",
+            style = HomeHeading, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (!summary.isNullOrBlank()) {
+            Text(summary, style = HomeBody, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (hours.isNotEmpty()) {
-            val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
-            val hourFormat = DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "ha")
-            // The rain line only when some hour has rain, so dry days take less room
-            val rains = hours.map { rain(it, rainUnit) }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                hours.forEachIndexed { index, hour ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(hour.time?.format(hourFormat).orEmpty(), style = MaterialTheme.typography.labelSmall, color = dim)
-                        MdiIcon(weatherIcon(hour.condition), size = 20.dp)
-                        Text(hour.temperature?.let(::degrees) ?: "—", style = MaterialTheme.typography.bodyMedium)
-                        if (rains.any { it != null }) {
-                            Text(rains[index].orEmpty(), style = MaterialTheme.typography.labelSmall, color = dim)
+            val labels = hours.map { hour ->
+                val time = checkNotNull(hour.time)
+                if (time.isAfter(now)) time.format(format) else "Now"
+            }
+            val measurer = rememberTextMeasurer()
+            val labelWidth = labels.maxOf { measurer.measure(it, HomeBody).size.width }
+            val slotWidth = with(LocalDensity.current) { maxOf(labelWidth, 22.dp.roundToPx()) + 6.dp.roundToPx() }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val count = (constraints.maxWidth / slotWidth).coerceIn(1, hours.size)
+                Row(Modifier.fillMaxWidth()) {
+                    repeat(count) { index ->
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            MdiIcon(weatherIcon(hours[index].condition), size = 22.dp)
+                            Text(labels[index], style = HomeBody, maxLines = 1)
                         }
                     }
                 }
@@ -84,10 +104,3 @@ fun WeatherReading(entity: HaEntity?, hourly: List<HaForecast>?, daily: List<HaF
 }
 
 private fun degrees(value: Double) = "${value.roundToInt()}°"
-
-/** Chance of rain, e.g. "30 %", or else the amount, e.g. "0.4 mm"; null when dry */
-private fun rain(forecast: HaForecast, unit: String): String? {
-    forecast.rainChance?.let { return if (it > 0) "${it.roundToInt()} %" else null }
-    val amount = forecast.rain ?: return null
-    return if (amount > 0) "${"%.1f".format(amount)} $unit" else null
-}

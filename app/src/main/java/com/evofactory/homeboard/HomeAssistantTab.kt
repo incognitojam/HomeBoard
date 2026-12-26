@@ -1,4 +1,4 @@
-// Modified for HomeBoard One: restore control parameters and keep focused rows legible while pressed.
+// Modified for HomeBoard One: style dashboard cards and keep focused controls legible.
 package com.evofactory.homeboard
 
 import androidx.compose.animation.core.animateFloatAsState
@@ -33,10 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.zIndex
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -81,7 +77,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -271,7 +266,7 @@ fun HaAssistantTab(
     if (reading) {
         Text(
             haStatusMessage(connection) ?: "Reading the dashboard…",
-            style = MaterialTheme.typography.bodyMedium,
+            style = HomeBody,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = modifier.padding(horizontal = inset),
         )
@@ -404,7 +399,9 @@ fun HaAssistantTab(
                     horizontalArrangement = Arrangement.spacedBy(PanelItemSpacing),
                 ) {
                     columns.forEach { indices ->
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(PanelItemSpacing)) {
+                        val hasWeather = indices.any { cards[it].ids.any(::isHaWeather) }
+                        val weight = if (columnCount == 3 && hasWeather) 1.35f else 1f
+                        Column(Modifier.weight(weight), verticalArrangement = Arrangement.spacedBy(PanelItemSpacing)) {
                             indices.forEachIndexed { position, index ->
                                 val card = cards[index]
                                 key(card.key) { Card(card, if (position == 0) cardsUp else null, window) }
@@ -608,9 +605,9 @@ private val CardSidePadding = 16.dp
 // presets) keeps only the row's space above its text (CardRowInset), the graph CardUnderGap under
 // the text, then CardBlockPad. A part's heading has CardPartGap more above it. The card's own
 // padding is CardVertical.
-internal val CardVertical = 6.dp
+internal val CardVertical = 10.dp
 internal val CardRow = 28.dp
-internal val CardItemGap = 2.dp
+internal val CardItemGap = 4.dp
 internal val CardBlockPad = 4.dp
 private val CardPartGap = 8.dp
 internal val CardRowInset = 4.dp
@@ -842,7 +839,7 @@ private fun AssistantCard(
             // Selected: a bright outline; gone into: a dim one, while its button is lit
             .then(
                 when {
-                    focused -> Modifier.border(3.dp, colors.onSurface, shape)
+                    focused -> Modifier.border(3.dp, Color.White, shape)
                     entered -> Modifier.border(3.dp, colors.border, shape)
                     else -> Modifier
                 },
@@ -1047,7 +1044,7 @@ private fun CardHeading(heading: CardTitle, modifier: Modifier = Modifier) {
         if (heading.text.isNotEmpty()) {
             Text(
                 heading.text,
-                style = if (heading.small) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleSmall.copy(fontSize = 18.sp),
+                style = if (heading.small) HomeBody else HomeHeading,
                 color = color,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1340,31 +1337,30 @@ private fun ToggleRow(connection: HaConnection, id: String, name: String?, modif
     val entity = connection.entities[id]
     val on = entity?.state == "on"
     val ready = connection.session != null
-    var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = { connection.toggle(id, scope, context) },
         // As wide as the card's padding allows, so its icon and text line up with the sensors' above and below
-        modifier = modifier.onFocusChanged { focused = it.isFocused }.widenBy(ToggleRowInset).rowHighlight(focused, colors.onSurface),
+        modifier = modifier.widenBy(ToggleRowInset),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
-            contentColor = if (ready) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.5f),
-            // Drawn larger by rowHighlight
+            contentColor = if (ready) colors.onSurface else colors.onSurface.copy(alpha = 0.5f),
             focusedContainerColor = Color.Transparent,
-            focusedContentColor = colors.inverseOnSurface,
-            pressedContentColor = colors.inverseOnSurface,
+            focusedContentColor = colors.onSurface,
+            pressedContentColor = colors.onSurface,
         ),
+        border = ClickableSurfaceDefaults.border(focusedBorder = HomeFocusBorder, pressedBorder = HomeFocusBorder),
     ) {
         Row(
-            modifier = Modifier.heightIn(min = CardRow).padding(horizontal = ToggleRowInset, vertical = 4.dp),
+            modifier = Modifier.heightIn(min = 40.dp).padding(horizontal = ToggleRowInset, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MdiIcon(entity?.icon ?: "", color = LocalContentColor.current)
             Text(
                 name ?: entity?.name ?: id,
-                style = MaterialTheme.typography.bodyMedium,
+                style = HomeBody,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -1397,20 +1393,19 @@ private fun SelectRow(connection: HaConnection, id: String, name: String?, modif
         runCatching { row.requestFocus() }
         refocus = false
     }
-    var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = { if (options.isNotEmpty()) menuOpen = true },
-        modifier = modifier.focusRequester(row).onFocusChanged { focused = it.isFocused }.widenBy(ToggleRowInset).rowHighlight(focused, colors.onSurface),
+        modifier = modifier.focusRequester(row).widenBy(ToggleRowInset),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
-            contentColor = if (ready) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.5f),
-            // Drawn larger by rowHighlight
+            contentColor = if (ready) colors.onSurface else colors.onSurface.copy(alpha = 0.5f),
             focusedContainerColor = Color.Transparent,
-            focusedContentColor = colors.inverseOnSurface,
-            pressedContentColor = colors.inverseOnSurface,
+            focusedContentColor = colors.onSurface,
+            pressedContentColor = colors.onSurface,
         ),
+        border = ClickableSurfaceDefaults.border(focusedBorder = HomeFocusBorder, pressedBorder = HomeFocusBorder),
     ) {
         Row(
             modifier = Modifier.heightIn(min = CardRow).padding(start = ToggleRowInset, end = ToggleRowInset - 4.dp, top = 4.dp, bottom = 4.dp),
@@ -1420,14 +1415,14 @@ private fun SelectRow(connection: HaConnection, id: String, name: String?, modif
             MdiIcon(entity?.icon ?: "", color = LocalContentColor.current)
             Text(
                 name ?: entity?.name ?: id,
-                style = MaterialTheme.typography.bodyMedium,
+                style = HomeBody,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
             Text(
                 entity?.reading ?: "—",
-                style = MaterialTheme.typography.titleMedium,
+                style = HomeBody,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.End,
@@ -1466,29 +1461,8 @@ private fun Modifier.widenBy(by: Dp) = layout { measurable, constraints ->
     layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
 }
 
-/**
- * A selected switch or select row's highlight: a rounded [color] fill a little larger than the row,
- * into the card's padding at the sides and over the rows above and below, drawn over them
- */
-private fun Modifier.rowHighlight(focused: Boolean, color: Color) = this
-    .zIndex(if (focused) 1f else 0f)
-    .drawBehind {
-        if (!focused) return@drawBehind
-        val dx = RowHighlightOut.x.toPx()
-        val dy = RowHighlightOut.y.toPx()
-        drawRoundRect(color, topLeft = Offset(-dx, -dy), size = Size(size.width + 2 * dx, size.height + 2 * dy), cornerRadius = CornerRadius(10.dp.toPx()))
-    }
+private val HomeFocusBorder = Border(BorderStroke(3.dp, Color.White))
 
-// How far a selected row's highlight reaches past the row: half of the card's side padding in all,
-// as touching the card's edge looks wrong (the row reaches ToggleRowInset into it already), and a
-// little over its neighbours
-private val RowHighlightOut = DpOffset((CardSidePadding / 2 - ToggleRowInset).coerceAtLeast(0.dp), 3.dp)
-
-/**
- * A small switch: filled in [color] with a [knob] on the right when [on], an outline with the knob
- * on the left when off. The knob is the row's background, so it stands out on the fill: light on a
- * selected row, whose text is dark.
- */
 @Composable
 internal fun SwitchMark(on: Boolean, color: Color) {
     Box(
@@ -1531,11 +1505,11 @@ private fun ActionButton(connection: HaConnection, id: String, name: String?, ra
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (lit) SwitchOn else if (raised) HigherSurface else RaisedSurface,
             contentColor = if (ready) content else content.copy(alpha = 0.5f),
-            // Lit, it stays lit when selected, outlined as a lit preset is
-            focusedContainerColor = if (lit) SwitchOn else colors.onSurface,
-            focusedContentColor = if (lit) SwitchKnob else colors.inverseOnSurface,
+            focusedContainerColor = if (lit) SwitchOn else HigherSurface,
+            focusedContentColor = content,
+            pressedContentColor = content,
         ),
-        border = ClickableSurfaceDefaults.border(focusedBorder = if (lit) Border(BorderStroke(3.dp, colors.onSurface)) else Border.None),
+        border = ClickableSurfaceDefaults.border(focusedBorder = HomeFocusBorder, pressedBorder = HomeFocusBorder),
     ) {
         Row(
             modifier = Modifier.heightIn(min = CardRow).padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1545,7 +1519,7 @@ private fun ActionButton(connection: HaConnection, id: String, name: String?, ra
             MdiIcon(tap?.icon ?: entity?.icon ?: domainIcon, fallback = domainIcon, color = LocalContentColor.current)
             Text(
                 name ?: entity?.name ?: tap?.let { "${it.domain}.${it.service}" } ?: id,
-                style = MaterialTheme.typography.bodyMedium,
+                style = HomeBody,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -1553,7 +1527,7 @@ private fun ActionButton(connection: HaConnection, id: String, name: String?, ra
             if (connection.runningAction == key) {
                 Text("Running…", style = MaterialTheme.typography.bodySmall)
             } else if (tap?.showsState == true && entity != null && !isHaAction(id)) {
-                Text(entity.reading, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(entity.reading, style = HomeBody, maxLines = 1)
             }
         }
     }

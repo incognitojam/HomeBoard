@@ -51,11 +51,25 @@ fun HomeTopBar(
     actions: @Composable RowScope.() -> Unit = {},
     settings: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
+    val timeFormat = DateFormat.getTimeFormat(context)
+    val dateFormat = SimpleDateFormat(DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEMMMMd"), Locale.getDefault())
+    val now by produceState(Date()) {
+        while (true) {
+            value = Date()
+            // Wake up just after the next minute starts
+            delay(60_000 - System.currentTimeMillis() % 60_000 + 50)
+        }
+    }
     Row(
         modifier = modifier.height(SettingsButtonSize),
         horizontalArrangement = Arrangement.spacedBy(PanelItemSpacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Text(
+            dateFormat.format(now), style = HomeHeading, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 320.dp),
+        )
         // Measured last, so the cog and the clock always keep their room
         Row(
             modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -66,7 +80,7 @@ fun HomeTopBar(
             actions()
         }
         settings()
-        Clock()
+        Text(timeFormat.format(now), style = HomeHeading, maxLines = 1)
     }
 }
 
@@ -218,22 +232,3 @@ private fun FreeMemory() {
 
 private const val MEMORY_CHECK_INTERVAL_MS = 1_000L
 private const val LOW_MEMORY_MB = 300
-
-/** The current time, dimmed, and under it the date in the TV's language; display only, the remote never lands on it */
-@Composable
-private fun Clock() {
-    val context = LocalContext.current
-    val timeFormat = DateFormat.getTimeFormat(context)
-    val dateFormat = SimpleDateFormat(DateFormat.getBestDateTimePattern(Locale.getDefault(), "MMMd"), Locale.getDefault())
-    val now by produceState(Date()) {
-        while (true) {
-            value = Date()
-            // Wake up just after the next minute starts
-            delay(60_000 - System.currentTimeMillis() % 60_000 + 50)
-        }
-    }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(timeFormat.format(now), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        Text(dateFormat.format(now), style = MaterialTheme.typography.labelMedium, color = FaintText, maxLines = 1)
-    }
-}
