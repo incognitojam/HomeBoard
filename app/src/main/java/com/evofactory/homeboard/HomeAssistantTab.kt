@@ -1329,7 +1329,7 @@ private fun CoverReading(
  * it's on. Selected once in its card, OK switches it; greyed out until connected.
  */
 @Composable
-private fun ToggleRow(connection: HaConnection, id: String, name: String?, modifier: Modifier, icon: String? = null) {
+private fun ToggleRow(connection: HaConnection, id: String, name: String?, modifier: Modifier, icon: String? = null, iconSize: Dp = 20.dp) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
@@ -1356,7 +1356,7 @@ private fun ToggleRow(connection: HaConnection, id: String, name: String?, modif
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MdiIcon(icon ?: entity?.icon ?: "", color = LocalContentColor.current)
+            MdiIcon(icon ?: entity?.icon ?: "", size = iconSize, color = LocalContentColor.current)
             Text(
                 name ?: entity?.name ?: id,
                 style = HomeBody,
@@ -1521,7 +1521,7 @@ private fun ActionButton(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
             ) {
-                MdiIcon(symbol, fallback = domainIcon, color = LocalContentColor.current, size = 30.dp)
+                MdiIcon(symbol, fallback = domainIcon, color = LocalContentColor.current, size = 40.dp)
                 Text(
                     if (connection.runningAction == key) "Running…" else label,
                     style = HomeBody, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -1579,7 +1579,7 @@ internal fun OverviewControls(
                     if (grid) {
                         ActionButton(connection, id, card.labels[i], false, modifier, card.taps[i], "${card.key}:$i", tile = true, icon = card.icons[i])
                     } else {
-                        ToggleRow(connection, id, card.labels[i], modifier, card.icons[i])
+                        ToggleRow(connection, id, card.labels[i], modifier, card.icons[i], iconSize = 26.dp)
                     }
                 }
             }

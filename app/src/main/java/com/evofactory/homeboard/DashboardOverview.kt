@@ -93,13 +93,13 @@ internal fun Overview(
                 val id = board.weather
                 WeatherReading(connection.entities[id], connection.hourly[id], connection.daily[id]) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MdiIcon(board.indoor.first().symbol(connection), color = OverviewAccent)
+                        MdiIcon(board.indoor.first().symbol(connection), size = 26.dp, color = OverviewAccent)
                         Text(board.indoor.joinToString(" · ") { it.value(connection) }, style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.15f)))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MdiIcon(board.summary.symbol(connection), color = OverviewAccent)
+                    MdiIcon(board.summary.symbol(connection), size = 26.dp, color = OverviewAccent)
                     Text(board.summary.value(connection), style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 val costs = board.costs.map { it.value(connection) }
@@ -110,7 +110,7 @@ internal fun Overview(
                 ) {
                     board.costs.forEachIndexed { index, cost ->
                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            MdiIcon(cost.symbol(connection), size = 18.dp)
+                            MdiIcon(cost.symbol(connection), size = 24.dp)
                             val price = if (day == null) costs[index] else costs[index].substringBeforeLast(" · ")
                             Text(price, style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }

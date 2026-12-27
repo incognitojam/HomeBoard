@@ -99,7 +99,7 @@ fun WeatherReading(
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MdiIcon(weatherIcon(entity?.state), size = 44.dp, color = OverviewAccent)
+                MdiIcon(weatherIcon(entity?.state), size = 48.dp, color = OverviewAccent)
                 Text(temperature, style = HomeHeading.copy(fontSize = 42.sp, lineHeight = 48.sp), maxLines = 1)
                 Column {
                     Text(condition, style = HomeBody, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -116,7 +116,8 @@ fun WeatherReading(
             val labelStyle = if (indoor == null) HomeBody else OverviewDetail
             val measurer = rememberTextMeasurer()
             val labelWidth = labels.maxOf { measurer.measure(it, labelStyle).size.width }
-            val slotWidth = with(LocalDensity.current) { maxOf(labelWidth, 22.dp.roundToPx()) + 6.dp.roundToPx() }
+            val iconSize = if (indoor == null) 22.dp else 28.dp
+            val slotWidth = with(LocalDensity.current) { maxOf(labelWidth, iconSize.roundToPx()) + 6.dp.roundToPx() }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val count = (constraints.maxWidth / slotWidth).coerceIn(1, hours.size)
                 Row(Modifier.fillMaxWidth()) {
@@ -125,7 +126,7 @@ fun WeatherReading(
                             Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(if (indoor != null) 4.dp else 0.dp),
                         ) {
-                            MdiIcon(weatherIcon(hours[index].condition), size = 22.dp)
+                            MdiIcon(weatherIcon(hours[index].condition), size = iconSize)
                             Text(labels[index], style = labelStyle, maxLines = 1)
                         }
                     }
