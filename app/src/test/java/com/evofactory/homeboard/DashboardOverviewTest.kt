@@ -5,6 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DashboardOverviewTest {
+    @Test fun sharedCostDateRequiresBothReadingsToAgree() {
+        assertEquals("Wednesday", sharedCostDay(listOf("£3.20 · Wed", "£0.75 · Wed")))
+        assertEquals("9 Mar", sharedCostDay(listOf("£3.20 · 9 Mar", "£0.75 · 9 Mar")))
+        assertNull(sharedCostDay(listOf("£3.20 · Wed", "£0.75 · Tue")))
+        assertNull(sharedCostDay(listOf("£3.20 · Wed", "No data yet")))
+        assertNull(sharedCostDay(listOf("—", "—")))
+    }
+
     private fun config(): JSONObject {
         fun reading(role: String, index: Int, conditional: Boolean = false): String {
             val id = "sensor.${role}_$index"

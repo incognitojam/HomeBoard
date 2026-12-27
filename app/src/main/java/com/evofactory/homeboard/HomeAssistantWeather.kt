@@ -89,7 +89,7 @@ fun WeatherReading(
     val summary = rainOutlook(hours, now, format, entity?.state) ?: today?.let {
         dailyOutlook(it, entity?.attributes?.optString("precipitation_unit").orEmpty().ifEmpty { "mm" })
     }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (indoor != null) 14.dp else 6.dp)) {
         val condition = weatherLabel(entity?.state) ?: entity?.name.orEmpty()
         val temperature = entity?.temperature?.let(::degrees) ?: "—"
         if (indoor == null) {
@@ -121,7 +121,10 @@ fun WeatherReading(
                 val count = (constraints.maxWidth / slotWidth).coerceIn(1, hours.size)
                 Row(Modifier.fillMaxWidth()) {
                     repeat(count) { index ->
-                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(if (indoor != null) 4.dp else 0.dp),
+                        ) {
                             MdiIcon(weatherIcon(hours[index].condition), size = 22.dp)
                             Text(labels[index], style = labelStyle, maxLines = 1)
                         }

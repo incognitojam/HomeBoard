@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
                     val hiddenApps = remember(all, hidden) {
                         all?.let { apps -> hidden.mapNotNull { key -> apps.find { it.key == key } } }
                     }
+                    val overviewEntry = remember { FocusRequester() }
                     val networkFocus = remember { FocusRequester() }
                     val cogFocus = remember { FocusRequester() }
                     var firstTileSelected by remember { mutableStateOf(false) }
@@ -209,6 +210,7 @@ class MainActivity : ComponentActivity() {
                             leadView = haDisplay.leadView,
                             shownView = haViewShown,
                             onShowView = { haViewShown = it },
+                            overviewEntry = overviewEntry,
                             onOverviewChange = { combined = it },
                             modifier = Modifier.weight(1f).fillMaxWidth().padding(top = EdgePadding),
                         )
@@ -230,6 +232,7 @@ class MainActivity : ComponentActivity() {
                                     saveHidden(hidden - app.key)
                                 },
                                 onReorder = { list -> saveOrder(list.map { it.key }) },
+                                overviewEntry = overviewEntry.takeIf { combined },
                                 goToFirstTile = goToFirstTile,
                                 onFirstTileSelected = { firstTileSelected = it },
                             ) else AppRowPlaceholder()

@@ -1,7 +1,6 @@
 // Modified for HomeBoard One: style dashboard cards and focus each interactive card separately.
 package com.evofactory.homeboard
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -263,6 +262,7 @@ fun HaAssistantTab(
     shownView: String? = null,
     onShowView: ((String) -> Unit)? = null,
     onOverviewChange: (Boolean) -> Unit,
+    overviewEntry: FocusRequester,
 ) {
     val source = connection.dashboard(dashboard)
     val states = source?.conditionIds?.associateWith { connection.entities[it]?.state }.orEmpty()
@@ -357,7 +357,7 @@ fun HaAssistantTab(
                     onOverviewChange(true)
                     onDispose { onOverviewChange(false) }
                 }
-                Overview(overview, connection, cardsUp, entered, { entered = it }, Modifier.fillMaxSize().padding(horizontal = inset))
+                Overview(overview, connection, cardsUp, overviewEntry, Modifier.fillMaxSize().padding(horizontal = inset))
                 return@BoxWithConstraints
             }
             // Into the margin below, unless over the status line or at the screen's edge already
@@ -422,7 +422,7 @@ fun HaAssistantTab(
             // Scrolls only as much as a selected card needs, in whole pixels: TVs otherwise keep it at
             // a fixed height on screen, which moved everything by a pixel back and forth with
             // each update of a card (Kitchen TV, 2026-11-04)
-            // Room on the sides for a card gone into, which is a little larger, when there's no inset
+            // Room for focus outlines when there is no inset
             val sideRoom = if (inset > 0.dp) 0.dp else PanelItemSpacing / 2
             CompositionLocalProvider(LocalBringIntoViewSpec provides MinimalScroll) {
                 Row(
@@ -547,7 +547,7 @@ private fun BoxWithConstraintsScope.SectionColumns(
         sideways.animateScrollTo(target.coerceIn(0, sideways.maxValue))
     }
     // Sideways, only [selected] scrolls; up and down, each column keeps its selected card in view
-    // Room on each side of a column for its card gone into, which is a little larger: half the
+    // Room on each side of a column for its focus outline: half the
     // gap, and as much at the ends when there's no inset
     val sideRoom = gap / 2
     val endRoom = if (inset > 0.dp) 0.dp else sideRoom
@@ -762,7 +762,7 @@ private fun Modifier.scrollsThrough(window: CardWindow, active: Boolean): Modifi
 
 /**
  * A card on the Assistant tab, which the remote selects as a whole, outlined; [up] is where up
- * goes from it. If it has [buttons], OK [onEnter]s it: it's then raised and a little larger, the
+ * goes from it. If it has [buttons], OK [onEnter]s it: it's then raised and the
  * remote moves between its buttons, from the first one, and Back [onLeave]s it, back on the card.
  * An arrow past its edge (from the first or last button, or sideways) leaves it for the next card
  * that way. [content] gets whether the card is raised, its first button, and what to
@@ -783,7 +783,6 @@ private fun AssistantCard(
     minHeight: Dp? = null,
     maxHeight: Dp? = null,
     horizontalScroll: Boolean,
-    buttonColumns: Int = 1,
     content: @Composable (raised: Boolean, firstButton: FocusRequester, onButtonFocused: (Int) -> Unit) -> Unit,
 ) {
     val card = remember { FocusRequester() }
@@ -795,7 +794,6 @@ private fun AssistantCard(
     val bringer = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
     var size by remember { mutableStateOf(IntSize.Zero) }
-    val scale by animateFloatAsState(if (entered) EnteredCardScale else 1f, label = "card scale")
     // Once the buttons can take the selection, or the card again
     var moveFocus by remember { mutableStateOf(false) }
     LaunchedEffect(entered, moveFocus) {
@@ -815,10 +813,6 @@ private fun AssistantCard(
             .onSizeChanged { size = it }
             .bringIntoViewRequester(bringer)
             .then(if (window != null) Modifier.scrollsThrough(window, active = !entered) else Modifier.scrollsInside(inner, active = !entered))
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .onPreviewKeyEvent { event ->
                 val release = event.type == KeyEventType.KeyUp
                 val direction = ArrowDirections[event.key]
@@ -829,10 +823,8 @@ private fun AssistantCard(
                     // Past the edge: on to the next card that way, if there's one
                     entered && direction != null -> {
                         val edge = when (event.key) {
-                            Key.DirectionUp -> focusedButton < buttonColumns
-                            Key.DirectionDown -> focusedButton + buttonColumns >= buttons
-                            Key.DirectionLeft -> focusedButton % buttonColumns == 0
-                            Key.DirectionRight -> (focusedButton + 1) % buttonColumns == 0 || focusedButton == buttons - 1
+                            Key.DirectionUp -> focusedButton == 0
+                            Key.DirectionDown -> focusedButton == buttons - 1
                             else -> true
                         }
                         if (!edge) return@onPreviewKeyEvent false
@@ -886,7 +878,7 @@ private fun AssistantCard(
                 },
             )
             .heightIn(min = minHeight ?: Dp.Unspecified, max = maxHeight ?: Dp.Unspecified)
-            .background(if (entered && window != null) RaisedSurface else colors.surfaceVariant, shape)
+            .background(if (entered) RaisedSurface else colors.surfaceVariant, shape)
             .padding(horizontal = CardSidePadding, vertical = if (maxHeight != null) 0.dp else CardVertical),
         verticalArrangement = Arrangement.spacedBy(CardItemGap),
     ) {
@@ -943,9 +935,6 @@ private val ArrowDirections = mapOf(
     Key.DirectionLeft to FocusDirection.Left,
     Key.DirectionRight to FocusDirection.Right,
 )
-
-// The card gone into: a little larger, within the gap between columns
-private const val EnteredCardScale = 1.03f
 
 internal fun SensorCard.readingIcon(position: Int, places: IntRange, heading: CardTitle?, fallback: String?): String? {
     val icon = icons[position] ?: fallback.orEmpty()
@@ -1564,32 +1553,33 @@ private fun ActionButton(
 
 @Composable
 internal fun OverviewControls(
-    card: SensorCard, grid: Boolean, connection: HaConnection, up: FocusRequester,
-    entered: String?, select: (String?) -> Unit,
+    card: SensorCard, connection: HaConnection, up: FocusRequester, gridEntry: FocusRequester? = null,
 ) {
-    val key = card.parts.first().key
-    val count = if (grid) 4 else card.ids.count(::isHaToggle)
+    val grid = gridEntry != null
     val columns = if (grid) 2 else 1
-    AssistantCard(
-        up, null, count, entered == key, { select(key) }, { select(null) },
-        horizontalScroll = false, buttonColumns = columns,
-    ) { raised, first, focused ->
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (grid) 8.dp else 4.dp)) {
-            card.heading?.let { CardHeading(it) }
-            for (row in 0 until count / columns) {
-                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    repeat(columns) { col ->
-                        val i = row * columns + col
-                        val id = card.ids[i]
-                        val modifier = Modifier.weight(1f)
-                            .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
-                            .onFocusChanged { if (it.isFocused) focused(i) }
-                            .focusProperties { canFocus = raised }
-                        if (grid) {
-                            ActionButton(connection, id, card.labels[i], raised, modifier, card.taps[i], "${card.key}:$i", tile = true, icon = card.icons[i])
-                        } else {
-                            ToggleRow(connection, id, card.labels[i], modifier, card.icons[i])
-                        }
+    val rows = if (grid) 2 else card.ids.count(::isHaToggle)
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+            .padding(horizontal = CardSidePadding, vertical = CardVertical),
+        verticalArrangement = Arrangement.spacedBy(if (grid) 8.dp else 4.dp),
+    ) {
+        card.heading?.let { CardHeading(it) }
+        repeat(rows) { row ->
+            Row(
+                Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(columns) { col ->
+                    val i = row * columns + col
+                    val id = card.ids[i]
+                    val modifier = Modifier.weight(1f)
+                        .then(if (gridEntry != null && i == 2) Modifier.focusRequester(gridEntry) else Modifier)
+                        .focusProperties { if (row == 0) this.up = up }
+                    if (grid) {
+                        ActionButton(connection, id, card.labels[i], false, modifier, card.taps[i], "${card.key}:$i", tile = true, icon = card.icons[i])
+                    } else {
+                        ToggleRow(connection, id, card.labels[i], modifier, card.icons[i])
                     }
                 }
             }

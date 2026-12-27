@@ -12,6 +12,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import java.time.DayOfWeek
+import java.time.format.TextStyle
+import java.util.Locale
 
 internal val OverviewColors = AppColorScheme.copy(
     surface = Color(0xFF132234), surfaceVariant = Color(0xFF223346),
@@ -72,10 +75,17 @@ internal fun DashboardView.overview(configured: DashboardView? = this): Dashboar
     )
 }
 
+// The display sensors append a reporting date. Suppliers can update at different times.
+internal fun sharedCostDay(values: List<String>): String? {
+    val date = values.map { it.substringAfterLast(" · ", "") }.distinct().singleOrNull()?.ifBlank { null } ?: return null
+    val day = DayOfWeek.values().find { it.getDisplayName(TextStyle.SHORT, Locale.UK) == date }
+    return day?.getDisplayName(TextStyle.FULL, Locale.UK) ?: date
+}
+
 @Composable
 internal fun Overview(
     board: DashboardOverview, connection: HaConnection, up: FocusRequester,
-    entered: String?, select: (String?) -> Unit, modifier: Modifier,
+    entry: FocusRequester, modifier: Modifier,
 ) {
     Column(modifier) {
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -92,17 +102,24 @@ internal fun Overview(
                     MdiIcon(board.summary.symbol(connection), color = OverviewAccent)
                     Text(board.summary.value(connection), style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    board.costs.forEach { cost ->
+                val costs = board.costs.map { it.value(connection) }
+                val day = sharedCostDay(costs)
+                Row(
+                    Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    board.costs.forEachIndexed { index, cost ->
                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             MdiIcon(cost.symbol(connection), size = 18.dp)
-                            Text(cost.value(connection), style = OverviewDetail, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val price = if (day == null) costs[index] else costs[index].substringBeforeLast(" · ")
+                            Text(price, style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                    if (day != null) Text(day, style = HomeBody, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Box(Modifier.weight(28f)) { OverviewControls(board.actions, true, connection, up, entered, select) }
-            Box(Modifier.weight(26f)) { OverviewControls(board.switches, false, connection, up, entered, select) }
+            Box(Modifier.weight(28f)) { OverviewControls(board.actions, connection, up, entry) }
+            Box(Modifier.weight(26f)) { OverviewControls(board.switches, connection, up) }
         }
         // Two lines always fit. A wash ending or a tariff starting must not move the controls.
         Column(Modifier.fillMaxWidth().height(54.dp), verticalArrangement = Arrangement.Center) {

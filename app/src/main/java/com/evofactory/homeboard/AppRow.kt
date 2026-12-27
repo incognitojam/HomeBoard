@@ -79,8 +79,7 @@ internal val TileSpacing = 12.dp
 // Between items inside a panel (Home Assistant readings, camera thumbnails)
 val PanelItemSpacing = 12.dp
 
-// Above and below the app tiles, room for the selected tile to grow without being clipped; it
-// counts towards the margins around the row
+// Space above and below the tiles for focus outlines, included in the row margins.
 val TileGrowRoom = 12.dp
 
 private const val VisibleTiles = 6
@@ -180,6 +179,7 @@ fun AppRow(
     // Each time this goes up, the selection goes to the first tile
     goToFirstTile: Int,
     onFirstTileSelected: (Boolean) -> Unit,
+    overviewEntry: FocusRequester?,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -329,7 +329,7 @@ fun AppRow(
                 state = listState,
                 // Coming back down from the cog lands on the tile that was left, not the one nearest the cog
                 modifier = Modifier.focusRestorer(),
-                // Vertical padding leaves room for the focused tile to grow without being clipped
+                // Vertical padding keeps the focus outline clear
                 contentPadding = PaddingValues(horizontal = EdgePadding, vertical = TileGrowRoom),
                 horizontalArrangement = Arrangement.spacedBy(TileSpacing),
             ) {
@@ -368,7 +368,17 @@ fun AppRow(
                                 if (app == shown.first()) left = FocusRequester.Cancel
                                 if (app == shown.last()) right = FocusRequester.Cancel
                             }
-                            .then(if (moving) Modifier.onPreviewKeyEvent(::onMoveKey) else Modifier),
+                            .onPreviewKeyEvent { event ->
+                                if (moving) return@onPreviewKeyEvent onMoveKey(event)
+                                if (overviewEntry == null || event.key != Key.DirectionUp || event.type != KeyEventType.KeyDown) {
+                                    return@onPreviewKeyEvent false
+                                }
+                                // Under the read-only column, normal focus search can skip straight to the top bar.
+                                val layout = listState.layoutInfo
+                                val tile = layout.visibleItemsInfo.firstOrNull { it.key == app.key } ?: return@onPreviewKeyEvent false
+                                val center = tile.offset - layout.viewportStartOffset + tile.size / 2
+                                center < layout.viewportSize.width / 3 && runCatching { overviewEntry.requestFocus() }.getOrDefault(false)
+                            },
                     ) {
                         if (menuFor == app.key) {
                             ContextMenu(
@@ -418,6 +428,7 @@ private fun AppTile(
         Card(
             onClick = onClick,
             onLongClick = onLongClick,
+            scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f),
             border = if (moving) {
                 CardDefaults.border(focusedBorder = Border(BorderStroke(4.dp, MoveHighlight)))
             } else {
