@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -113,6 +114,7 @@ class SensorCard(
     val trends: Map<Int, HaTrend> = emptyMap(),
     val presets: Map<Int, List<String>> = emptyMap(),
     val labels: Map<Int, String> = emptyMap(),
+    val roles: Map<Int, String> = emptyMap(),
     val icons: Map<Int, String> = emptyMap(),
     // What OK runs, by place in [ids], where the dashboard gives it an action to run: shown as a
     // button. A button without an entity is a "tap:" key in [ids] (see isTapKey).
@@ -260,6 +262,7 @@ fun HaAssistantTab(
     // The view shown last, kept by the caller so the tab comes back to it, and where to keep the one chosen
     shownView: String? = null,
     onShowView: ((String) -> Unit)? = null,
+    onOverviewChange: (Boolean) -> Unit,
 ) {
     val source = connection.dashboard(dashboard)
     val states = source?.conditionIds?.associateWith { connection.entities[it]?.state }.orEmpty()
@@ -345,7 +348,18 @@ fun HaAssistantTab(
                 itemModifier = { index -> Modifier.focusRequester(viewTabs[index]).focusProperties { up = tabFocus } },
             )
         }
+        val view = views.getOrNull(viewIndex)
+        val configured = source?.views?.firstOrNull { it.key == view?.key }
+        val overview = remember(view, configured) { view?.overview(configured) }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            if (overview != null && maxWidth - inset * 2 >= 800.dp && maxHeight >= 306.dp) {
+                DisposableEffect(Unit) {
+                    onOverviewChange(true)
+                    onDispose { onOverviewChange(false) }
+                }
+                Overview(overview, connection, cardsUp, entered, { entered = it }, Modifier.fillMaxSize().padding(horizontal = inset))
+                return@BoxWithConstraints
+            }
             // Into the margin below, unless over the status line or at the screen's edge already
             val peekBelow = if (message == null && !toScreenEdge) CardPeek else 0.dp
             val bottom = CardsBottom(
@@ -769,6 +783,7 @@ private fun AssistantCard(
     minHeight: Dp? = null,
     maxHeight: Dp? = null,
     horizontalScroll: Boolean,
+    buttonColumns: Int = 1,
     content: @Composable (raised: Boolean, firstButton: FocusRequester, onButtonFocused: (Int) -> Unit) -> Unit,
 ) {
     val card = remember { FocusRequester() }
@@ -814,8 +829,10 @@ private fun AssistantCard(
                     // Past the edge: on to the next card that way, if there's one
                     entered && direction != null -> {
                         val edge = when (event.key) {
-                            Key.DirectionUp -> focusedButton == 0
-                            Key.DirectionDown -> focusedButton == buttons - 1
+                            Key.DirectionUp -> focusedButton < buttonColumns
+                            Key.DirectionDown -> focusedButton + buttonColumns >= buttons
+                            Key.DirectionLeft -> focusedButton % buttonColumns == 0
+                            Key.DirectionRight -> (focusedButton + 1) % buttonColumns == 0 || focusedButton == buttons - 1
                             else -> true
                         }
                         if (!edge) return@onPreviewKeyEvent false
@@ -869,7 +886,7 @@ private fun AssistantCard(
                 },
             )
             .heightIn(min = minHeight ?: Dp.Unspecified, max = maxHeight ?: Dp.Unspecified)
-            .background(if (entered) RaisedSurface else colors.surfaceVariant, shape)
+            .background(if (entered && window != null) RaisedSurface else colors.surfaceVariant, shape)
             .padding(horizontal = CardSidePadding, vertical = if (maxHeight != null) 0.dp else CardVertical),
         verticalArrangement = Arrangement.spacedBy(CardItemGap),
     ) {
@@ -1323,7 +1340,7 @@ private fun CoverReading(
  * it's on. Selected once in its card, OK switches it; greyed out until connected.
  */
 @Composable
-private fun ToggleRow(connection: HaConnection, id: String, name: String?, modifier: Modifier) {
+private fun ToggleRow(connection: HaConnection, id: String, name: String?, modifier: Modifier, icon: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
@@ -1350,7 +1367,7 @@ private fun ToggleRow(connection: HaConnection, id: String, name: String?, modif
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MdiIcon(entity?.icon ?: "", color = LocalContentColor.current)
+            MdiIcon(icon ?: entity?.icon ?: "", color = LocalContentColor.current)
             Text(
                 name ?: entity?.name ?: id,
                 style = HomeBody,
@@ -1479,12 +1496,15 @@ internal fun SwitchMark(on: Boolean, color: Color) {
  * [tapKey] while it runs, and it shows its entity's reading, if it has one.
  */
 @Composable
-private fun ActionButton(connection: HaConnection, id: String, name: String?, raised: Boolean, modifier: Modifier, tap: HaTap? = null, tapKey: String? = null) {
+private fun ActionButton(
+    connection: HaConnection, id: String, name: String?, raised: Boolean, modifier: Modifier,
+    tap: HaTap? = null, tapKey: String? = null, tile: Boolean = false, icon: String? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     val entity = connection.entities[id]
-    val key = tapKey ?: id
+    val key = if (tap == null) id else tapKey ?: id
     val domainIcon = defaultHaIcon(if (isTapKey(id)) tap?.domain.orEmpty() else id.substringBefore('.'), null, "")
     val ready = connection.session != null && connection.runningAction == null
     // Lit as a switch that's on while its entity is on (Home Assistant colours its icon then)
@@ -1496,22 +1516,38 @@ private fun ActionButton(connection: HaConnection, id: String, name: String?, ra
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (lit) SwitchOn else if (raised) HigherSurface else RaisedSurface,
+            containerColor = if (lit) SwitchOn else if (tile) Color(0xFF314459) else if (raised) HigherSurface else RaisedSurface,
             contentColor = if (ready) content else content.copy(alpha = 0.5f),
-            focusedContainerColor = if (lit) SwitchOn else HigherSurface,
+            focusedContainerColor = if (lit) SwitchOn else if (tile) Color(0xFF435E79) else HigherSurface,
             focusedContentColor = content,
             pressedContentColor = content,
         ),
         border = ClickableSurfaceDefaults.border(focusedBorder = HomeFocusBorder, pressedBorder = HomeFocusBorder),
     ) {
+        val symbol = icon ?: tap?.icon ?: entity?.icon ?: domainIcon
+        val label = name ?: entity?.name ?: tap?.let { "${it.domain}.${it.service}" } ?: id
+        if (tile) {
+            Column(
+                Modifier.fillMaxSize().padding(4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+            ) {
+                MdiIcon(symbol, fallback = domainIcon, color = LocalContentColor.current, size = 30.dp)
+                Text(
+                    if (connection.runningAction == key) "Running…" else label,
+                    style = HomeBody, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            return@Surface
+        }
         Row(
             modifier = Modifier.heightIn(min = CardRow).padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MdiIcon(tap?.icon ?: entity?.icon ?: domainIcon, fallback = domainIcon, color = LocalContentColor.current)
+            MdiIcon(symbol, fallback = domainIcon, color = LocalContentColor.current)
             Text(
-                name ?: entity?.name ?: tap?.let { "${it.domain}.${it.service}" } ?: id,
+                label,
                 style = HomeBody,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1521,6 +1557,41 @@ private fun ActionButton(connection: HaConnection, id: String, name: String?, ra
                 Text("Running…", style = MaterialTheme.typography.bodySmall)
             } else if (tap?.showsState == true && entity != null && !isHaAction(id)) {
                 Text(entity.reading, style = HomeBody, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun OverviewControls(
+    card: SensorCard, grid: Boolean, connection: HaConnection, up: FocusRequester,
+    entered: String?, select: (String?) -> Unit,
+) {
+    val key = card.parts.first().key
+    val count = if (grid) 4 else card.ids.count(::isHaToggle)
+    val columns = if (grid) 2 else 1
+    AssistantCard(
+        up, null, count, entered == key, { select(key) }, { select(null) },
+        horizontalScroll = false, buttonColumns = columns,
+    ) { raised, first, focused ->
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (grid) 8.dp else 4.dp)) {
+            card.heading?.let { CardHeading(it) }
+            for (row in 0 until count / columns) {
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    repeat(columns) { col ->
+                        val i = row * columns + col
+                        val id = card.ids[i]
+                        val modifier = Modifier.weight(1f)
+                            .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
+                            .onFocusChanged { if (it.isFocused) focused(i) }
+                            .focusProperties { canFocus = raised }
+                        if (grid) {
+                            ActionButton(connection, id, card.labels[i], raised, modifier, card.taps[i], "${card.key}:$i", tile = true, icon = card.icons[i])
+                        } else {
+                            ToggleRow(connection, id, card.labels[i], modifier, card.icons[i])
+                        }
+                    }
+                }
             }
         }
     }

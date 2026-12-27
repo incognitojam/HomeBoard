@@ -1,0 +1,125 @@
+package com.evofactory.homeboard
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+
+internal val OverviewColors = AppColorScheme.copy(
+    surface = Color(0xFF132234), surfaceVariant = Color(0xFF223346),
+    onSurface = Color(0xFFF3F6FC), onSurfaceVariant = Color(0xFFB6C6D5),
+)
+internal val OverviewAccent = Color(0xFF9FCEFF)
+internal val OverviewDetail = HomeBody.copy(fontSize = 14.sp, lineHeight = 18.sp)
+
+internal class Reading(val id: String, val name: String?, val icon: String?) {
+    fun value(connection: HaConnection) = connection.entities[id]?.reading ?: "—"
+    fun symbol(connection: HaConnection) = icon ?: connection.entities[id]?.icon.orEmpty()
+}
+
+internal class DashboardOverview(
+    val weather: String,
+    val indoor: List<Reading>,
+    val summary: Reading,
+    val costs: List<Reading>,
+    val notices: List<Reading>,
+    val actions: SensorCard,
+    val switches: SensorCard,
+)
+
+// Only replace the standard renderer when every visible item fits the requested layout.
+internal fun DashboardView.overview(configured: DashboardView? = this): DashboardOverview? {
+    if (!combined || configured == null) return null
+    // Count even hidden notices so visibility changes cannot switch renderers under focus.
+    if (configured.cards.sumOf { card -> card.roles.values.count { it == "notice" } } > 4) return null
+    val groups = mutableMapOf<String, MutableList<Reading>>()
+    val weather = mutableListOf<String>()
+    val actions = mutableListOf<SensorCard>()
+    val switches = mutableListOf<SensorCard>()
+    for (card in cards) {
+        for ((i, id) in card.ids.withIndex()) {
+            val role = card.roles[i]
+            when {
+                role != null -> {
+                    if (role !in setOf("indoor", "summary", "cost", "notice") || !id.startsWith("sensor.") || i in card.taps) return null
+                    groups.getOrPut(role) { mutableListOf() }.add(Reading(id, card.labels[i], card.icons[i]))
+                }
+                isHaWeather(id) -> weather.add(id)
+                isHaAction(id) -> actions.add(card)
+                isHaToggle(id) && i !in card.taps -> switches.add(card)
+                else -> return null
+            }
+        }
+    }
+    // Controls precede any passive rows in each section, preserving original tap indices.
+    val grid = actions.distinct().singleOrNull() ?: return null
+    val list = switches.distinct().singleOrNull() ?: return null
+    if (grid === list || actions.size != 4 || !grid.ids.take(4).all(::isHaAction)) return null
+    if (switches.size !in 1..5 || !list.ids.take(switches.size).all(::isHaToggle)) return null
+    if (groups["indoor"]?.size != 2 || groups["cost"]?.size != 2) return null
+    return DashboardOverview(
+        weather.singleOrNull() ?: return null, groups.getValue("indoor"),
+        groups["summary"]?.singleOrNull() ?: return null, groups.getValue("cost"),
+        groups["notice"].orEmpty(), grid, list,
+    )
+}
+
+@Composable
+internal fun Overview(
+    board: DashboardOverview, connection: HaConnection, up: FocusRequester,
+    entered: String?, select: (String?) -> Unit, modifier: Modifier,
+) {
+    Column(modifier) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.weight(33f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceEvenly) {
+                val id = board.weather
+                WeatherReading(connection.entities[id], connection.hourly[id], connection.daily[id]) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MdiIcon(board.indoor.first().symbol(connection), color = OverviewAccent)
+                        Text(board.indoor.joinToString(" · ") { it.value(connection) }, style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.15f)))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MdiIcon(board.summary.symbol(connection), color = OverviewAccent)
+                    Text(board.summary.value(connection), style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    board.costs.forEach { cost ->
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MdiIcon(cost.symbol(connection), size = 18.dp)
+                            Text(cost.value(connection), style = OverviewDetail, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+            Box(Modifier.weight(28f)) { OverviewControls(board.actions, true, connection, up, entered, select) }
+            Box(Modifier.weight(26f)) { OverviewControls(board.switches, false, connection, up, entered, select) }
+        }
+        // Two lines always fit. A wash ending or a tariff starting must not move the controls.
+        Column(Modifier.fillMaxWidth().height(54.dp), verticalArrangement = Arrangement.Center) {
+            for (pair in board.notices.chunked(2)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally)) {
+                    pair.forEach { notice ->
+                        Row(
+                            Modifier.weight(1f, fill = false).height(25.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            MdiIcon(notice.symbol(connection), color = OverviewAccent)
+                            val name = notice.name ?: connection.entities[notice.id]?.name.orEmpty()
+                            Text("$name  ${notice.value(connection)}", style = HomeBody, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

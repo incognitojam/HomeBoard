@@ -45,7 +45,7 @@ class HaDashboard(
 }
 
 /** A view (page) of a dashboard: known by its [key], its url path in Home Assistant or else its place; shown by its [icon] where it has one, as Home Assistant does */
-class DashboardView(val key: String, val title: String, val icon: String?, val cards: List<SensorCard>)
+class DashboardView(val key: String, val title: String, val icon: String?, val cards: List<SensorCard>, val combined: Boolean = false)
 
 /**
  * A heading of a card or of a part of it: Home Assistant's heading card shows an [icon] before it,
@@ -133,7 +133,10 @@ fun parseDashboard(config: JSONObject?, states: Map<String, String?>? = null): H
             cards.close()
         }
         val title = view.string("title") ?: view.string("path") ?: "View ${index + 1}"
-        DashboardView(view.string("path") ?: "$index", title, view.string("icon"), cards.cards).takeIf { it.cards.isNotEmpty() }
+        DashboardView(
+            view.string("path") ?: "$index", title, view.string("icon"), cards.cards,
+            combined = view.optJSONObject("homeboard")?.string("layout") == "combined",
+        ).takeIf { it.cards.isNotEmpty() }
     }
     return HaDashboard(views, names, skipped.toList(), conditionIds, config.takeIf { states == null && conditionIds.isNotEmpty() })
 }
@@ -154,6 +157,7 @@ private class CardBuilder(
     private val trends = mutableMapOf<Int, HaTrend>()
     private val presets = mutableMapOf<Int, List<String>>()
     private val labels = mutableMapOf<Int, String>()
+    private val roles = mutableMapOf<Int, String>()
     private val icons = mutableMapOf<Int, String>()
     private val taps = mutableMapOf<Int, HaTap>()
     private val splits = mutableMapOf<Int, CardTitle>()
@@ -196,7 +200,7 @@ private class CardBuilder(
             cards += SensorCard(
                 "$prefix-$block", title?.text.orEmpty(), ids.toList(), subtitles.filterKeys { it < ids.size }, gauges.toMap(), graphs.toMap(),
                 titleIcon = title?.icon, titleSmall = title?.small == true, trends = trends.toMap(), presets = presets.toMap(), labels = labels.toMap(), taps = taps.toMap(),
-                icons = icons.toMap(), splits = splits.filterKeys { it < ids.size },
+                roles = roles.toMap(), icons = icons.toMap(), splits = splits.filterKeys { it < ids.size },
             )
         }
         block++
@@ -208,6 +212,7 @@ private class CardBuilder(
         trends.clear()
         presets.clear()
         labels.clear()
+        roles.clear()
         icons.clear()
         taps.clear()
         splits.clear()
@@ -271,6 +276,7 @@ private class CardBuilder(
                 if (trend != null) {
                     trends[place] = HaTrend(trend.optDouble("hours_to_show").takeIf { it > 0 } ?: 24.0, haColor(card.string("color")))
                 }
+                card.string("homeboard_role")?.let { roles[place] = it }
                 // The presets its climate-preset-modes feature lists: without a list, all of the entity's show
                 val presetFeature = card.optJSONArray("features").objects().firstOrNull { it.string("type") == "climate-preset-modes" }
                 val presetList = presetFeature?.optJSONArray("preset_modes")?.items()?.filterIsInstance<String>().orEmpty()

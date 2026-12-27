@@ -109,7 +109,9 @@ class MainActivity : ComponentActivity() {
         haDisplay = prefs.haDisplay
         frigate = prefs.frigate
         setContent {
-            MaterialTheme(colorScheme = AppColorScheme) {
+            val haConnection = rememberHaConnection(haServer, haEntities, haDisplay.dashboards, haDeviceNameChosen)
+            var combined by remember { mutableStateOf(false) }
+            MaterialTheme(colorScheme = if (combined) OverviewColors else AppColorScheme) {
                 // HomeBoard settings › Background
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -143,7 +145,6 @@ class MainActivity : ComponentActivity() {
                     }
                     // The top bar's, in their order on the dashboard, which has them all
                     val actions = remember(haEntities, haTopBar) { haEntities.filter { it in haTopBar }.take(MAX_HA_ACTIONS) }
-                    val haConnection = rememberHaConnection(haServer, haEntities, haDisplay.dashboards, haDeviceNameChosen)
                     val frigateFeed = rememberFrigateFeed(frigate, onCertificateAccepted = { saveFrigate(frigate.copy(certPin = it)) })
                     var settingsPresses by remember { mutableIntStateOf(0) }
                     fun onRemoteButton(event: KeyEvent): Boolean {
@@ -208,6 +209,7 @@ class MainActivity : ComponentActivity() {
                             leadView = haDisplay.leadView,
                             shownView = haViewShown,
                             onShowView = { haViewShown = it },
+                            onOverviewChange = { combined = it },
                             modifier = Modifier.weight(1f).fillMaxWidth().padding(top = EdgePadding),
                         )
                         Spacer(Modifier.height(EdgePadding - TileGrowRoom))

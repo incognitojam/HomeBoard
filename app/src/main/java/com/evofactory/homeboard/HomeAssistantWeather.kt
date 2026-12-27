@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
@@ -69,7 +70,12 @@ internal fun dailyOutlook(today: HaForecast, unit: String): String {
 }
 
 @Composable
-fun WeatherReading(entity: HaEntity?, hourly: List<HaForecast>?, daily: List<HaForecast>?) {
+fun WeatherReading(
+    entity: HaEntity?,
+    hourly: List<HaForecast>?,
+    daily: List<HaForecast>?,
+    indoor: (@Composable () -> Unit)? = null,
+) {
     val now by produceState(ZonedDateTime.now()) {
         while (true) {
             value = ZonedDateTime.now()
@@ -85,20 +91,31 @@ fun WeatherReading(entity: HaEntity?, hourly: List<HaForecast>?, daily: List<HaF
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val condition = weatherLabel(entity?.state) ?: entity?.name.orEmpty()
-        Text(
-            "${entity?.temperature?.let(::degrees) ?: "—"}  $condition",
-            style = HomeHeading, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        if (!summary.isNullOrBlank()) {
-            Text(summary, style = HomeBody, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val temperature = entity?.temperature?.let(::degrees) ?: "—"
+        if (indoor == null) {
+            Text("$temperature  $condition", style = HomeHeading, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!summary.isNullOrBlank()) {
+                Text(summary, style = HomeBody, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MdiIcon(weatherIcon(entity?.state), size = 44.dp, color = OverviewAccent)
+                Text(temperature, style = HomeHeading.copy(fontSize = 42.sp, lineHeight = 48.sp), maxLines = 1)
+                Column {
+                    Text(condition, style = HomeBody, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(summary.orEmpty(), style = OverviewDetail, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            indoor()
         }
         if (hours.isNotEmpty()) {
             val labels = hours.map { hour ->
                 val time = checkNotNull(hour.time)
                 if (time.isAfter(now)) time.format(format) else "Now"
             }
+            val labelStyle = if (indoor == null) HomeBody else OverviewDetail
             val measurer = rememberTextMeasurer()
-            val labelWidth = labels.maxOf { measurer.measure(it, HomeBody).size.width }
+            val labelWidth = labels.maxOf { measurer.measure(it, labelStyle).size.width }
             val slotWidth = with(LocalDensity.current) { maxOf(labelWidth, 22.dp.roundToPx()) + 6.dp.roundToPx() }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val count = (constraints.maxWidth / slotWidth).coerceIn(1, hours.size)
@@ -106,7 +123,7 @@ fun WeatherReading(entity: HaEntity?, hourly: List<HaForecast>?, daily: List<HaF
                     repeat(count) { index ->
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             MdiIcon(weatherIcon(hours[index].condition), size = 22.dp)
-                            Text(labels[index], style = HomeBody, maxLines = 1)
+                            Text(labels[index], style = labelStyle, maxLines = 1)
                         }
                     }
                 }
