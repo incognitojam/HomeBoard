@@ -432,9 +432,11 @@ private fun AppTile(
             border = if (moving) {
                 CardDefaults.border(focusedBorder = Border(BorderStroke(4.dp, MoveHighlight)))
             } else {
-                CardDefaults.border(focusedBorder = Border(BorderStroke(4.dp, Color.White)))
+                CardDefaults.border(focusedBorder = Border.None)
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().artworkFocus(
+                image?.takeIf { it.isBanner && !hidden }?.bitmap, MaterialTheme.colorScheme.surfaceVariant, 4.dp, enabled = !moving,
+            ),
         ) {
             val content = Modifier.fillMaxSize().alpha(if (hidden) 0.35f else 1f)
             val tile = image

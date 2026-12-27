@@ -1472,8 +1472,6 @@ private fun Modifier.widenBy(by: Dp) = layout { measurable, constraints ->
 }
 
 private val HomeFocusBorder = Border(BorderStroke(3.dp, Color.White))
-// Leave a strip of the dark card between the white banner and the white focus ring.
-private val NhkFocusBorder = HomeFocusBorder.copy(inset = 4.dp, shape = RoundedCornerShape(12.dp))
 
 @Composable
 internal fun SwitchMark(on: Boolean, color: Color) {
@@ -1525,42 +1523,43 @@ private fun ActionButton(
     // Lit as a switch that's on while its entity is on (Home Assistant colours its icon then)
     val lit = tap?.lightsWhenOn == true && entity != null && haIsActive(entity.state)
     val content = if (lit) SwitchKnob else colors.onSurface
+    val bitmap = if (tile && artwork != null) key(artwork) {
+        produceState<ImageBitmap?>(null) {
+            value = withContext(Dispatchers.Default) { tileArtwork(artwork) }
+        }.value
+    } else null
+    val focus = if (tile) Border.None else HomeFocusBorder
+    val focusedColor = if (lit) SwitchOn else if (tile) Color(0xFF435E79) else HigherSurface
     Surface(
         onClick = { if (tap != null) connection.runTap(actionKey, tap, scope, context) else connection.runAction(id, scope, context) },
-        modifier = modifier.fillMaxWidth(),
+        modifier = if (tile) modifier.fillMaxWidth().artworkFocus(bitmap, focusedColor) else modifier.fillMaxWidth(),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (lit) SwitchOn else if (tile) Color(0xFF314459) else if (raised) HigherSurface else RaisedSurface,
             contentColor = if (ready) content else content.copy(alpha = 0.5f),
-            focusedContainerColor = if (lit) SwitchOn else if (tile) Color(0xFF435E79) else HigherSurface,
+            focusedContainerColor = focusedColor,
             focusedContentColor = content,
             pressedContentColor = content,
         ),
-        border = ClickableSurfaceDefaults.border(focusedBorder = HomeFocusBorder, pressedBorder = HomeFocusBorder),
+        border = ClickableSurfaceDefaults.border(focusedBorder = focus, pressedBorder = focus),
     ) {
         val symbol = icon ?: tap?.icon ?: entity?.icon ?: domainIcon
         val label = name ?: entity?.name ?: tap?.let { "${it.domain}.${it.service}" } ?: id
         if (tile) {
-            if (artwork != null) {
-                val image by key(artwork) {
-                    produceState<ImageBitmap?>(null) { value = withContext(Dispatchers.Default) { tileArtwork(artwork) } }
-                }
-                val bitmap = image
-                if (bitmap != null) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Image(
-                            bitmap, contentDescription = label, modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop, alpha = if (ready) 1f else 0.5f,
-                        )
-                        if (connection.runningAction == actionKey) {
-                            Text("Running…", Modifier.background(Color.Black.copy(alpha = 0.75f)).padding(6.dp), style = HomeBody)
-                        } else if (lit) {
-                            Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(10.dp).background(SwitchOn, CircleShape))
-                        }
+            if (bitmap != null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Image(
+                        bitmap, contentDescription = label, modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop, alpha = if (ready) 1f else 0.5f,
+                    )
+                    if (connection.runningAction == actionKey) {
+                        Text("Running…", Modifier.background(Color.Black.copy(alpha = 0.75f)).padding(6.dp), style = HomeBody)
+                    } else if (lit) {
+                        Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(10.dp).background(SwitchOn, CircleShape))
                     }
-                    return@Surface
                 }
+                return@Surface
             }
             Column(
                 Modifier.fillMaxSize().padding(4.dp),
@@ -1672,12 +1671,12 @@ private fun NhkTile(modifier: Modifier) {
     }
     Surface(
         onClick = { showPlayer = true },
-        modifier = modifier.fillMaxHeight().semantics {
+        modifier = modifier.fillMaxHeight().artworkFocus(banner, Color.White).semantics {
             contentDescription = "Play NHK World live"
         },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = NhkFocusBorder, pressedBorder = NhkFocusBorder),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border.None, pressedBorder = Border.None),
     ) {
         Box(Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
             val image = banner
