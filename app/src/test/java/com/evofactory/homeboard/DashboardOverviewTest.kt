@@ -33,13 +33,13 @@ class DashboardOverviewTest {
         }
     }
 
-    private fun config(): JSONObject {
+    private fun config(actionCount: Int = 4): JSONObject {
         fun reading(role: String, index: Int, conditional: Boolean = false): String {
             val id = "sensor.${role}_$index"
             val rule = if (conditional) ""","visibility":[{"condition":"state","entity":"$id","state_not":["idle","unknown","unavailable"]}]""" else ""
             return """{"type":"tile","entity":"$id","homeboard_role":"$role","name":"Item $index","icon":"mdi:clock"$rule}"""
         }
-        val actions = (1..4).joinToString { """{"type":"tile","entity":"script.demo_$it","tap_action":{"action":"perform-action","perform_action":"script.demo_$it"}}""" }
+        val actions = (1..actionCount).joinToString { """{"type":"tile","entity":"script.demo_$it","tap_action":{"action":"perform-action","perform_action":"script.demo_$it"}}""" }
         val switches = (1..5).joinToString { """{"type":"tile","entity":"switch.demo_$it"}""" }
         return JSONObject("""{"views":[{"homeboard":{"layout":"combined"},"sections":[
             {"cards":[{"type":"weather-forecast","entity":"weather.example"}]},
@@ -49,6 +49,41 @@ class DashboardOverviewTest {
               {"type":"heading","heading":"[Info]"},${reading("summary", 1)}]},
             {"cards":[${reading("cost", 1)},${reading("cost", 2)},${(2..4).joinToString { reading("notice", it, true) }}]}
         ]}]}""")
+    }
+
+    @Test fun fiveActionsKeepTheOverviewAndSubscribeToTheOptionalForecast() {
+        val config = config(5)
+        config.getJSONArray("views").getJSONObject(0).getJSONObject("homeboard").put("rain_entity", "sensor.forecast")
+        val board = parseDashboard(config)!!
+        assertTrue("sensor.forecast" in board.entityIds)
+        val layout = board.visible(emptyMap()).views.single().overview()!!
+        assertEquals("sensor.forecast", layout.rainEntity)
+        assertEquals("demo_5", layout.actions.taps[4]?.service)
+        assertNull(parseDashboard(config(6))!!.views.single().overview())
+    }
+
+    @Test fun rainMovesWithTheClockAndFallsBackAfterTheShower() {
+        val start = java.time.Instant.parse("2026-06-01T12:00:00Z")
+        val data = JSONObject().put("start", start.toString())
+            .put("intensity", org.json.JSONArray(List(60) { if (it in 3..6) 2.0 else 0.0 }))
+            .put("probability", org.json.JSONArray(List(60) { if (it == 3) 0.1 else 0.8 }))
+        val sensor = HaEntity("sensor.forecast", "wet", data)
+        assertEquals("In 4 min · 80%", minuteRain(sensor, start)!!.summary)
+        assertEquals("Ends in 2 min · 80%", minuteRain(sensor, start.plusSeconds(300))!!.summary)
+        assertNull(minuteRain(sensor, start.plusSeconds(420)))
+        assertNotNull(minuteRain(sensor, start.minusSeconds(60)))
+        assertNull(minuteRain(sensor, start.minusSeconds(120)))
+        assertNull(minuteRain(HaEntity(sensor.id, "dry", data), start))
+        assertNull(minuteRain(null, start))
+        data.getJSONArray("intensity").put(45, 2.0)
+        data.put("start", "2026-06-01T12:00:00+00:00")
+        data.getJSONArray("probability").put(11, 1.0)
+        assertEquals("Ends in 2 min · 80%", minuteRain(sensor, start.plusSeconds(300))!!.summary)
+        assertNull(minuteRain(sensor, start.plusSeconds(660)))
+        data.getJSONArray("probability").put(6, 1.2)
+        assertNull(minuteRain(sensor, start))
+        data.put("probability", org.json.JSONArray())
+        assertNull(minuteRain(sensor, start))
     }
 
     @Test fun noticesChangeWithoutMovingControlsOrDroppingSubscriptions() {
@@ -72,14 +107,16 @@ class DashboardOverviewTest {
         assertEquals(5, full.switches.buttons(full.switches.parts.first(), emptyMap()).size)
     }
 
-    @Test fun overflowFallsBackEvenWhileTheExtraNoticeIsHidden() {
-        val config = config()
+    @Test fun fiveNoticesKeepTheOverviewWhetherVisibleOrHidden() {
+        val config = config(5)
         val cards = config.getJSONArray("views").getJSONObject(0).getJSONArray("sections").getJSONObject(3).getJSONArray("cards")
-        cards.put(JSONObject(cards.getJSONObject(2).toString()))
+        cards.put(JSONObject(cards.getJSONObject(2).toString()).put("entity", "sensor.extra"))
         val board = parseDashboard(config)!!
         val source = board.views.single()
-        assertNull(source.overview())
-        assertNull(board.visible(emptyMap()).views.single().overview(source))
+        assertEquals(5, source.overview()!!.notices.size)
+        val quiet = board.visible(emptyMap()).views.single().overview()!!
+        assertTrue(quiet.notices.isEmpty())
+        assertEquals("demo_5", quiet.actions.taps[4]?.service)
     }
 
     @Test fun incompleteOrUnmarkedViewsKeepTheStandardRenderer() {

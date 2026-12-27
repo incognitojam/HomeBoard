@@ -3,6 +3,7 @@ package com.evofactory.homeboard
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,6 +31,8 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -83,6 +86,7 @@ fun WeatherReading(
     entity: HaEntity?,
     hourly: List<HaForecast>?,
     daily: List<HaForecast>?,
+    rainEntity: HaEntity? = null,
     indoor: (@Composable () -> Unit)? = null,
 ) {
     val now by produceState(ZonedDateTime.now()) {
@@ -95,7 +99,8 @@ fun WeatherReading(
     val hours = forecastHours(hourly.orEmpty(), now)
     val format = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "ha")
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
-    val summary = rainOutlook(hours, now, format, entity?.state) ?: today?.let {
+    val rain = minuteRain(rainEntity, now.toInstant())
+    val summary = rain?.summary ?: rainOutlook(hours, now, format, entity?.state) ?: today?.let {
         dailyOutlook(it, entity?.attributes?.optString("precipitation_unit").orEmpty().ifEmpty { "mm" })
     }
     Column(verticalArrangement = Arrangement.spacedBy(if (indoor != null) 14.dp else 6.dp)) {
@@ -117,7 +122,9 @@ fun WeatherReading(
             }
             indoor()
         }
-        if (hours.isNotEmpty()) {
+        if (rain != null) {
+            RainChart(rain)
+        } else if (hours.isNotEmpty()) {
             val labels = hours.map { hour ->
                 val time = checkNotNull(hour.time)
                 if (time.isAfter(now)) time.format(format) else "Now"
@@ -141,6 +148,67 @@ fun WeatherReading(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+internal class MinuteRain(val rates: List<Double>, val chances: List<Double>) {
+    val summary: String
+        get() {
+            val first = rates.indexOfFirst { it > 0 }
+            val end = rates.indexOfFirst { it == 0.0 }
+            val timing = when {
+                first > 0 -> "In $first min"
+                end > 0 -> "Ends in $end min"
+                else -> "Precipitation"
+            }
+            val peak = rates.indices.maxOf { if (rates[it] > 0) chances[it] else 0.0 }
+            return "$timing · ${(peak * 100).roundToInt()}%"
+        }
+}
+
+internal fun minuteRain(sensor: HaEntity?, now: Instant): MinuteRain? {
+    if (sensor?.state != "wet") return null
+    val data = sensor.attributes
+    val start = runCatching { OffsetDateTime.parse(data.getString("start")).toInstant() }.getOrNull() ?: return null
+    val elapsed = now.epochSecond / 60 - start.epochSecond / 60
+    if (elapsed !in -1L..10L) return null
+    val age = elapsed.toInt().coerceAtLeast(0)
+    val intensity = data.optJSONArray("intensity") ?: return null
+    val probability = data.optJSONArray("probability") ?: return null
+    if (intensity.length() != 60 || probability.length() != 60) return null
+    val chances = (age until 60).map { i ->
+        probability.optDouble(i).takeIf { it in 0.0..1.0 } ?: return null
+    }
+    val rates = chances.mapIndexed { index, chance ->
+        val rate = intensity.optDouble(index + age)
+        if (!rate.isFinite() || rate < 0) return null
+        if (chance >= 0.3) rate else 0.0
+    }
+    return if (rates.any { it > 0 }) MinuteRain(rates, chances) else null
+}
+
+@Composable
+private fun RainChart(rain: MinuteRain) {
+    val baseline = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(28.dp)) {
+            val step = size.width / rain.rates.size
+            val scale = maxOf(4.0, rain.rates.max())
+            drawLine(baseline, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+            rain.rates.forEachIndexed { i, rate ->
+                if (rate > 0) {
+                    val x = step * (i + 0.5f)
+                    val height = maxOf(3.dp.toPx(), (size.height * rate / scale).toFloat())
+                    drawLine(RainBlue.copy(alpha = 0.4f + 0.6f * rain.chances[i].toFloat()),
+                        Offset(x, size.height), Offset(x, size.height - height), step * 0.85f)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            repeat(5) { i ->
+                Text(if (i == 0) "Now" else "+${(rain.rates.size * i / 4f).roundToInt()}m", style = OverviewDetail)
             }
         }
     }

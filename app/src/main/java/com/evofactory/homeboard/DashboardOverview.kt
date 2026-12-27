@@ -30,6 +30,7 @@ internal class Reading(val id: String, val name: String?, val icon: String?) {
 
 internal class DashboardOverview(
     val weather: String,
+    val rainEntity: String?,
     val indoor: List<Reading>,
     val summary: Reading,
     val costs: List<Reading>,
@@ -39,10 +40,8 @@ internal class DashboardOverview(
 )
 
 // Only replace the standard renderer when every visible item fits the requested layout.
-internal fun DashboardView.overview(configured: DashboardView? = this): DashboardOverview? {
-    if (!combined || configured == null) return null
-    // Count even hidden notices so visibility changes cannot switch renderers under focus.
-    if (configured.cards.sumOf { card -> card.roles.values.count { it == "notice" } } > 4) return null
+internal fun DashboardView.overview(): DashboardOverview? {
+    if (!combined) return null
     val groups = mutableMapOf<String, MutableList<Reading>>()
     val weather = mutableListOf<String>()
     val actions = mutableListOf<SensorCard>()
@@ -65,11 +64,11 @@ internal fun DashboardView.overview(configured: DashboardView? = this): Dashboar
     // Controls precede any passive rows in each section, preserving original tap indices.
     val grid = actions.distinct().singleOrNull() ?: return null
     val list = switches.distinct().singleOrNull() ?: return null
-    if (grid === list || actions.size != 4 || !grid.ids.take(4).all(::isHaAction)) return null
+    if (grid === list || actions.size !in 4..5 || !grid.ids.take(actions.size).all(::isHaAction)) return null
     if (switches.size !in 1..5 || !list.ids.take(switches.size).all(::isHaToggle)) return null
     if (groups["indoor"]?.size != 2 || groups["cost"]?.size != 2) return null
     return DashboardOverview(
-        weather.singleOrNull() ?: return null, groups.getValue("indoor"),
+        weather.singleOrNull() ?: return null, rainEntity, groups.getValue("indoor"),
         groups["summary"]?.singleOrNull() ?: return null, groups.getValue("cost"),
         groups["notice"].orEmpty(), grid, list,
     )
@@ -91,7 +90,7 @@ internal fun Overview(
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(33f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceEvenly) {
                 val id = board.weather
-                WeatherReading(connection.entities[id], connection.hourly[id], connection.daily[id]) {
+                WeatherReading(connection.entities[id], connection.hourly[id], connection.daily[id], board.rainEntity?.let { connection.entities[it] }) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MdiIcon(board.indoor.first().symbol(connection), size = 26.dp, color = OverviewAccent)
                         Text(board.indoor.joinToString(" · ") { it.value(connection) }, style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -124,11 +123,16 @@ internal fun Overview(
         }
         // Two lines always fit. A wash ending or a tariff starting must not move the controls.
         Column(Modifier.fillMaxWidth().height(54.dp), verticalArrangement = Arrangement.Center) {
-            for (pair in board.notices.chunked(2)) {
+            // Give the first notice its natural width so a long alert keeps its location text.
+            val split = if (board.notices.size <= 2) 1 else 2
+            for (row in listOf(board.notices.take(split), board.notices.drop(split))) {
+                if (row.isEmpty()) continue
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally)) {
-                    pair.forEach { notice ->
+                    row.forEach { notice ->
                         Row(
-                            Modifier.weight(1f, fill = false).height(25.dp),
+                            Modifier.height(25.dp).then(
+                                if (notice === board.notices.first()) Modifier else Modifier.weight(1f, fill = false)
+                            ),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             MdiIcon(notice.symbol(connection), color = OverviewAccent)

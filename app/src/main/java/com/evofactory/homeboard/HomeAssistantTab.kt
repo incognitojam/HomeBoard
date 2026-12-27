@@ -359,8 +359,7 @@ fun HaAssistantTab(
             )
         }
         val view = views.getOrNull(viewIndex)
-        val configured = source?.views?.firstOrNull { it.key == view?.key }
-        val overview = remember(view, configured) { view?.overview(configured) }
+        val overview = remember(view) { view?.overview() }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             if (overview != null && maxWidth - inset * 2 >= 800.dp && maxHeight >= 306.dp) {
                 DisposableEffect(Unit) {
@@ -1510,7 +1509,7 @@ private fun tileArtwork(encoded: String): ImageBitmap? {
 @Composable
 private fun ActionButton(
     connection: HaConnection, id: String, name: String?, raised: Boolean, modifier: Modifier,
-    tap: HaTap? = null, tapKey: String? = null, tile: Boolean = false, icon: String? = null, artwork: String? = null,
+    tap: HaTap? = null, tapKey: String? = null, tile: Boolean = false, compact: Boolean = false, icon: String? = null, artwork: String? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1564,10 +1563,10 @@ private fun ActionButton(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
             ) {
-                MdiIcon(symbol, fallback = domainIcon, color = LocalContentColor.current, size = 40.dp)
+                MdiIcon(symbol, fallback = domainIcon, color = LocalContentColor.current, size = if (compact) 30.dp else 40.dp)
                 Text(
                     if (connection.runningAction == actionKey) "Running…" else label,
-                    style = HomeBody, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = HomeBody, textAlign = TextAlign.Center, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
                 )
             }
             return@Surface
@@ -1601,6 +1600,7 @@ internal fun OverviewControls(
     val grid = gridEntry != null
     val columns = if (grid) 2 else 1
     val rows = if (grid) 2 else card.ids.count(::isHaToggle)
+    val extraAction = grid && card.ids.getOrNull(4)?.let(::isHaAction) == true
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
             .padding(horizontal = CardSidePadding, vertical = CardVertical),
@@ -1617,18 +1617,24 @@ internal fun OverviewControls(
                     val i = row * columns + col
                     val id = card.ids[i]
                     val modifier = Modifier.weight(1f)
-                        .then(if (gridEntry != null && i == 2) Modifier.focusRequester(gridEntry) else Modifier)
+                        .then(if (gridEntry != null && !extraAction && i == 2) Modifier.focusRequester(gridEntry) else Modifier)
                         .focusProperties { if (row == 0) this.up = up }
                     if (grid) {
                         ActionButton(
                             connection, id, card.labels[i], false, modifier, card.taps[i], "${card.key}:$i",
-                            tile = true, icon = card.icons[i], artwork = card.images[i],
+                            tile = true, compact = extraAction, icon = card.icons[i], artwork = card.images[i],
                         )
                     } else {
                         ToggleRow(connection, id, card.labels[i], modifier, card.icons[i], iconSize = 26.dp)
                     }
                 }
             }
+        }
+        if (extraAction) {
+            ActionButton(
+                connection, card.ids[4], card.labels[4], false, Modifier.focusRequester(checkNotNull(gridEntry)),
+                card.taps[4], "${card.key}:4", icon = card.icons[4],
+            )
         }
     }
 }
