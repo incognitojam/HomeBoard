@@ -3,10 +3,6 @@ package com.evofactory.homeboard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -91,13 +87,9 @@ internal fun Overview(
     board: DashboardOverview, connection: HaConnection, up: FocusRequester,
     entry: FocusRequester, modifier: Modifier,
 ) {
-    var live by remember(board.nhkLive) { mutableStateOf(LiveMode.Closed) }
     Column(modifier) {
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            val left = Modifier.weight(33f).fillMaxHeight()
-            if (live != LiveMode.Closed) {
-                NhkPlayer(live, left) { live = it }
-            } else Column(left, verticalArrangement = Arrangement.SpaceEvenly) {
+            Column(Modifier.weight(33f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceEvenly) {
                 val id = board.weather
                 WeatherReading(connection.entities[id], connection.hourly[id], connection.daily[id], board.rainEntity?.let { connection.entities[it] }) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -128,9 +120,7 @@ internal fun Overview(
                 }
             }
             Box(Modifier.weight(28f)) {
-                OverviewControls(board.actions, connection, up, entry, if (board.nhkLive) live else null) {
-                    live = if (live == LiveMode.Closed) LiveMode.Preview else LiveMode.Fullscreen
-                }
+                OverviewControls(board.actions, connection, up, entry, board.nhkLive)
             }
             Box(Modifier.weight(26f)) { OverviewControls(board.switches, connection, up) }
         }

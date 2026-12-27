@@ -1598,7 +1598,7 @@ private fun ActionButton(
 @Composable
 internal fun OverviewControls(
     card: SensorCard, connection: HaConnection, up: FocusRequester, gridEntry: FocusRequester? = null,
-    live: LiveMode? = null, onLive: () -> Unit = {},
+    nhkLive: Boolean = false,
 ) {
     val grid = gridEntry != null
     val columns = if (grid) 2 else 1
@@ -1609,7 +1609,7 @@ internal fun OverviewControls(
             .padding(horizontal = CardSidePadding, vertical = CardVertical),
         verticalArrangement = Arrangement.spacedBy(if (grid) 8.dp else 4.dp),
     ) {
-        if (live == null) card.heading?.let { CardHeading(it) }
+        if (!nhkLive) card.heading?.let { CardHeading(it) }
         repeat(rows) { row ->
             Row(
                 Modifier.weight(1f).fillMaxWidth(),
@@ -1620,12 +1620,12 @@ internal fun OverviewControls(
                     val i = row * columns + col
                     val id = card.ids[i]
                     val modifier = Modifier.weight(1f)
-                        .then(if (gridEntry != null && live == null && !extraAction && i == 2) Modifier.focusRequester(gridEntry) else Modifier)
+                        .then(if (gridEntry != null && !nhkLive && !extraAction && i == 2) Modifier.focusRequester(gridEntry) else Modifier)
                         .focusProperties { if (row == 0) this.up = up }
                     if (grid) {
                         ActionButton(
                             connection, id, card.labels[i], false, modifier, card.taps[i], "${card.key}:$i",
-                            tile = true, compact = extraAction || live != null, icon = card.icons[i], artwork = card.images[i],
+                            tile = true, compact = extraAction || nhkLive, icon = card.icons[i], artwork = card.images[i],
                         )
                     } else {
                         ToggleRow(connection, id, card.labels[i], modifier, card.icons[i], iconSize = 26.dp)
@@ -1633,15 +1633,12 @@ internal fun OverviewControls(
                 }
             }
         }
-        if (live != null) {
+        if (nhkLive) {
             Row(
                 Modifier.weight(1f).fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             ) {
-                NhkTile(
-                    live, onLive,
-                    Modifier.weight(1f).focusRequester(checkNotNull(gridEntry)),
-                )
+                NhkTile(Modifier.weight(1f).focusRequester(checkNotNull(gridEntry)))
                 if (extraAction) {
                     ActionButton(
                         connection, card.ids[4], card.labels[4], false, Modifier.weight(1f),
@@ -1660,9 +1657,10 @@ internal fun OverviewControls(
 }
 
 @Composable
-private fun NhkTile(live: LiveMode, onClick: () -> Unit, modifier: Modifier) {
+private fun NhkTile(modifier: Modifier) {
     val context = LocalContext.current
-    val preview = live != LiveMode.Closed
+    var showPlayer by remember { mutableStateOf(false) }
+    if (showPlayer) NhkPlayer { showPlayer = false }
     val banner by produceState<ImageBitmap?>(null, context) {
         value = withContext(Dispatchers.IO) {
             val component = context.packageManager.getLeanbackLaunchIntentForPackage("jp.or.nhk.nhkworld.tv")
@@ -1671,9 +1669,9 @@ private fun NhkTile(live: LiveMode, onClick: () -> Unit, modifier: Modifier) {
         }
     }
     Surface(
-        onClick = onClick,
+        onClick = { showPlayer = true },
         modifier = modifier.fillMaxHeight().semantics {
-            contentDescription = if (preview) "Show NHK World full screen" else "Play NHK World live"
+            contentDescription = "Play NHK World live"
         },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
@@ -1693,8 +1691,8 @@ private fun NhkTile(live: LiveMode, onClick: () -> Unit, modifier: Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MdiIcon(if (preview) "mdi:fullscreen" else "mdi:play", size = 16.dp, color = Color.White)
-                Text(if (preview) "Full screen" else "LIVE", style = OverviewDetail, color = Color.White, maxLines = 1)
+                MdiIcon("mdi:play", size = 16.dp, color = Color.White)
+                Text("LIVE", style = OverviewDetail, color = Color.White, maxLines = 1)
             }
         }
     }

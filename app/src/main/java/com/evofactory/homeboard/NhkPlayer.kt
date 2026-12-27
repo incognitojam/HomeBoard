@@ -2,10 +2,10 @@ package com.evofactory.homeboard
 
 import android.content.Intent
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,17 +25,14 @@ import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 
-internal enum class LiveMode { Closed, Preview, Fullscreen }
-
 @Composable
-internal fun NhkPlayer(mode: LiveMode, modifier: Modifier, change: (LiveMode) -> Unit) {
+internal fun NhkPlayer(onClose: () -> Unit) {
     val activity = LocalActivity.current as ComponentActivity
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var status by remember { mutableStateOf<String?>("Connecting…") }
 
-    BackHandler { change(LiveMode.Closed) }
-    CloseOnHomePress { change(LiveMode.Closed) }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { change(LiveMode.Closed) }
+    CloseOnHomePress(onClose)
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { onClose() }
     var playing by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(retry) {
@@ -47,7 +44,7 @@ internal fun NhkPlayer(mode: LiveMode, modifier: Modifier, change: (LiveMode) ->
     }
     DisposableEffect(activity) {
         val home = Consumer<Intent> {
-            if (it.hasCategory(Intent.CATEGORY_HOME)) change(LiveMode.Closed)
+            if (it.hasCategory(Intent.CATEGORY_HOME)) onClose()
         }
         activity.addOnNewIntentListener(home)
         val stream = ExoPlayer.Builder(activity).build().apply {
@@ -59,7 +56,7 @@ internal fun NhkPlayer(mode: LiveMode, modifier: Modifier, change: (LiveMode) ->
                 }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                     if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
-                        change(LiveMode.Closed)
+                        onClose()
                     }
                 }
                 override fun onPlaybackStateChanged(state: Int) {
@@ -91,40 +88,26 @@ internal fun NhkPlayer(mode: LiveMode, modifier: Modifier, change: (LiveMode) ->
         }
     }
 
-    if (mode == LiveMode.Fullscreen) {
-        Spacer(modifier)
-        Dialog(
-            onDismissRequest = { change(LiveMode.Preview) },
-            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-        ) {
-            LiveVideo(player, playing, status, Modifier.fillMaxSize())
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            AndroidView(
+                factory = { context ->
+                    PlayerView(context).apply {
+                        useController = false
+                        isFocusable = false
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                onRelease = { it.player = null },
+                update = {
+                    it.player = player
+                    it.keepScreenOn = playing
+                },
+            )
+            status?.let { Text(it, color = Color.White, style = HomeBody) }
         }
-    } else {
-        Column(modifier, verticalArrangement = Arrangement.SpaceEvenly) {
-            Text("NHK WORLD-JAPAN", style = HomeHeading)
-            LiveVideo(player, playing, status, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-            Text("Back to close", style = OverviewDetail, color = OverviewAccent)
-        }
-    }
-}
-
-@Composable
-private fun LiveVideo(player: Player?, playing: Boolean, status: String?, modifier: Modifier) {
-    Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
-        AndroidView(
-            factory = { context ->
-                PlayerView(context).apply {
-                    useController = false
-                    isFocusable = false
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-            onRelease = { it.player = null },
-            update = {
-                it.player = player
-                it.keepScreenOn = playing
-            },
-        )
-        if (status != null) Text(status, color = Color.White, style = HomeBody)
     }
 }
