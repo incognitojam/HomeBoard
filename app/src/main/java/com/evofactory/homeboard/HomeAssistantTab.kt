@@ -1472,6 +1472,8 @@ private fun Modifier.widenBy(by: Dp) = layout { measurable, constraints ->
 }
 
 private val HomeFocusBorder = Border(BorderStroke(3.dp, Color.White))
+// Leave a strip of the dark card between the white banner and the white focus ring.
+private val NhkFocusBorder = HomeFocusBorder.copy(inset = 4.dp, shape = RoundedCornerShape(12.dp))
 
 @Composable
 internal fun SwitchMark(on: Boolean, color: Color) {
@@ -1675,7 +1677,7 @@ private fun NhkTile(modifier: Modifier) {
         },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = HomeFocusBorder, pressedBorder = HomeFocusBorder),
+        border = ClickableSurfaceDefaults.border(focusedBorder = NhkFocusBorder, pressedBorder = NhkFocusBorder),
     ) {
         Box(Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
             val image = banner
