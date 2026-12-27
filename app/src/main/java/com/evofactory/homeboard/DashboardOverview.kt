@@ -3,6 +3,10 @@ package com.evofactory.homeboard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -31,6 +35,7 @@ internal class Reading(val id: String, val name: String?, val icon: String?) {
 internal class DashboardOverview(
     val weather: String,
     val rainEntity: String?,
+    val nhkLive: Boolean,
     val indoor: List<Reading>,
     val summary: Reading,
     val costs: List<Reading>,
@@ -68,7 +73,7 @@ internal fun DashboardView.overview(): DashboardOverview? {
     if (switches.size !in 1..5 || !list.ids.take(switches.size).all(::isHaToggle)) return null
     if (groups["indoor"]?.size != 2 || groups["cost"]?.size != 2) return null
     return DashboardOverview(
-        weather.singleOrNull() ?: return null, rainEntity, groups.getValue("indoor"),
+        weather.singleOrNull() ?: return null, rainEntity, nhkLive, groups.getValue("indoor"),
         groups["summary"]?.singleOrNull() ?: return null, groups.getValue("cost"),
         groups["notice"].orEmpty(), grid, list,
     )
@@ -86,9 +91,13 @@ internal fun Overview(
     board: DashboardOverview, connection: HaConnection, up: FocusRequester,
     entry: FocusRequester, modifier: Modifier,
 ) {
+    var live by remember(board.nhkLive) { mutableStateOf(LiveMode.Closed) }
     Column(modifier) {
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.weight(33f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceEvenly) {
+            val left = Modifier.weight(33f).fillMaxHeight()
+            if (live != LiveMode.Closed) {
+                NhkPlayer(live, left) { live = it }
+            } else Column(left, verticalArrangement = Arrangement.SpaceEvenly) {
                 val id = board.weather
                 WeatherReading(connection.entities[id], connection.hourly[id], connection.daily[id], board.rainEntity?.let { connection.entities[it] }) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -118,7 +127,11 @@ internal fun Overview(
                     if (day != null) Text(day, style = HomeBody, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Box(Modifier.weight(28f)) { OverviewControls(board.actions, connection, up, entry) }
+            Box(Modifier.weight(28f)) {
+                OverviewControls(board.actions, connection, up, entry, if (board.nhkLive) live else null) {
+                    live = if (live == LiveMode.Closed) LiveMode.Preview else LiveMode.Fullscreen
+                }
+            }
             Box(Modifier.weight(26f)) { OverviewControls(board.switches, connection, up) }
         }
         // Two lines always fit. A wash ending or a tariff starting must not move the controls.

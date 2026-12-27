@@ -1596,8 +1596,10 @@ private fun ActionButton(
 @Composable
 internal fun OverviewControls(
     card: SensorCard, connection: HaConnection, up: FocusRequester, gridEntry: FocusRequester? = null,
+    live: LiveMode? = null, onLive: () -> Unit = {},
 ) {
     val grid = gridEntry != null
+    val liveFocus = remember { FocusRequester() }
     val columns = if (grid) 2 else 1
     val rows = if (grid) 2 else card.ids.count(::isHaToggle)
     val extraAction = grid && card.ids.getOrNull(4)?.let(::isHaAction) == true
@@ -1606,7 +1608,25 @@ internal fun OverviewControls(
             .padding(horizontal = CardSidePadding, vertical = CardVertical),
         verticalArrangement = Arrangement.spacedBy(if (grid) 8.dp else 4.dp),
     ) {
-        card.heading?.let { CardHeading(it) }
+        if (live == null) {
+            card.heading?.let { CardHeading(it) }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                card.heading?.let { CardHeading(it, Modifier.weight(1f)) }
+                Surface(
+                    onClick = onLive,
+                    modifier = Modifier.focusRequester(liveFocus).focusProperties { this.up = up },
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                    border = ClickableSurfaceDefaults.border(focusedBorder = HomeFocusBorder),
+                ) {
+                    Row(Modifier.height(CardRow).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        MdiIcon(if (live == LiveMode.Closed) "mdi:play" else "mdi:fullscreen")
+                        Text(if (live == LiveMode.Closed) "NHK Live" else "Full screen", style = HomeBody)
+                    }
+                }
+            }
+        }
         repeat(rows) { row ->
             Row(
                 Modifier.weight(1f).fillMaxWidth(),
@@ -1618,7 +1638,7 @@ internal fun OverviewControls(
                     val id = card.ids[i]
                     val modifier = Modifier.weight(1f)
                         .then(if (gridEntry != null && !extraAction && i == 2) Modifier.focusRequester(gridEntry) else Modifier)
-                        .focusProperties { if (row == 0) this.up = up }
+                        .focusProperties { if (row == 0) this.up = if (live != null) liveFocus else up }
                     if (grid) {
                         ActionButton(
                             connection, id, card.labels[i], false, modifier, card.taps[i], "${card.key}:$i",

@@ -45,7 +45,7 @@ class HaDashboard(
 }
 
 /** A view (page) of a dashboard: known by its [key], its url path in Home Assistant or else its place; shown by its [icon] where it has one, as Home Assistant does */
-class DashboardView(val key: String, val title: String, val icon: String?, val cards: List<SensorCard>, val combined: Boolean = false, val rainEntity: String? = null)
+class DashboardView(val key: String, val title: String, val icon: String?, val cards: List<SensorCard>, val combined: Boolean = false, val rainEntity: String? = null, val nhkLive: Boolean = false)
 
 /**
  * A heading of a card or of a part of it: Home Assistant's heading card shows an [icon] before it,
@@ -136,6 +136,7 @@ fun parseDashboard(config: JSONObject?, states: Map<String, String?>? = null): H
         DashboardView(
             view.string("path") ?: "$index", title, view.string("icon"), cards.cards,
             combined = view.optJSONObject("homeboard")?.string("layout") == "combined",
+            nhkLive = view.optJSONObject("homeboard")?.string("live_channel") == "nhk_world",
             rainEntity = view.optJSONObject("homeboard")?.string("rain_entity")?.takeIf { it.startsWith("sensor.") },
         ).takeIf { it.cards.isNotEmpty() }
     }

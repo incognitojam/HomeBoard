@@ -62,6 +62,17 @@ class DashboardOverviewTest {
         assertNull(parseDashboard(config(6))!!.views.single().overview())
     }
 
+    @Test fun livePlaybackOnlyAppearsForTheRecognisedChannel() {
+        val config = config(5)
+        val options = config.getJSONArray("views").getJSONObject(0).getJSONObject("homeboard")
+        fun enabled() = parseDashboard(config)!!.visible(emptyMap()).views.single().overview()!!.nhkLive
+        assertFalse(enabled())
+        options.put("live_channel", "other")
+        assertFalse(enabled())
+        options.put("live_channel", "nhk_world")
+        assertTrue(enabled())
+    }
+
     @Test fun rainMovesWithTheClockAndFallsBackAfterTheShower() {
         val start = java.time.Instant.parse("2026-06-01T12:00:00Z")
         val data = JSONObject().put("start", start.toString())
