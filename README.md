@@ -20,7 +20,7 @@ data:
     tag: example_timer
 ```
 
-Popups last six seconds and are silent over other apps. Reuse the tag to update a message or send `message: clear_notification` with the same tag to clear it. Passive messages and Home Assistant's general persistent notifications don't pop up. Delivery requires a live connection.
+Popups appear silently for six seconds over other apps, fullscreen NHK playback and Ambient Mode. Returning to the dashboard dismisses them. Messages received there stay silent and never pop up later. Reuse the tag to update a message or send `message: clear_notification` with the same tag to clear it. Passive messages and Home Assistant's general persistent notifications don't pop up. Delivery requires a live connection.
 
 ## Features
 

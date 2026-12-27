@@ -15,16 +15,18 @@ import android.widget.TextView
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 
 internal class HaPopup(val item: HaPushMessage, val icon: String?)
 
 /** Main thread only. Replacing or clearing the front item cancels its window and timer. */
-internal class PopupQueue {
+internal class PopupQueue(private val dashboardVisible: StateFlow<Boolean>) {
     private val pending = mutableListOf<HaPopup>()
     val current = MutableStateFlow<HaPopup?>(null)
 
     fun offer(popup: HaPopup) {
+        if (dashboardVisible.value) return
         val tag = popup.item.tag
         val index = pending.indexOfFirst { tag != null && it.item.tag == tag }
         if (index == 0) {
@@ -41,6 +43,23 @@ internal class PopupQueue {
         current.value = pending.first()
     }
 
+    suspend fun display(show: suspend (HaPopup) -> Unit) {
+        dashboardVisible.collectLatest { visible ->
+            if (visible) {
+                // Going Home cancels the current window and discards the entire burst.
+                pending.clear()
+                current.value = null
+            } else {
+                current.collectLatest { popup ->
+                    if (popup != null) {
+                        show(popup)
+                        finish(popup)
+                    }
+                }
+            }
+        }
+    }
+
     fun clear(tag: String) {
         pending.removeAll { it.item.tag == tag }
         current.value = pending.firstOrNull()
@@ -52,7 +71,7 @@ internal class PopupQueue {
 }
 
 internal class HaPopups(private val context: Context) {
-    private val queue = PopupQueue()
+    private val queue = PopupQueue(MainActivity.dashboardVisible)
 
     fun offer(item: HaPushMessage, icon: String?) {
         if (ScreenState.interactive) queue.offer(HaPopup(item, icon))
@@ -61,8 +80,7 @@ internal class HaPopups(private val context: Context) {
     fun clear(tag: String) = queue.clear(tag)
 
     suspend fun display() {
-        queue.current.collectLatest { popup ->
-            if (popup == null) return@collectLatest
+        queue.display { popup ->
             try {
                 if (ScreenState.interactive && Settings.canDrawOverlays(context)) show(popup)
             } catch (_: WindowManager.BadTokenException) {
@@ -70,7 +88,6 @@ internal class HaPopups(private val context: Context) {
             } catch (_: SecurityException) {
                 AppLog.w("HaPush", "Popup permission unavailable")
             }
-            queue.finish(popup)
         }
     }
 

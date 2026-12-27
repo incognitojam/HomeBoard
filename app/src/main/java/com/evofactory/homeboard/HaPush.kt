@@ -362,7 +362,8 @@ object HaPushInbox {
                 } else {
                     popups?.offer(item, event.optJSONObject("data")?.text("notification_icon"))
                 }
-                if (level.chimes && (popups == null || MainActivity.inFront)) NotificationSound.play(context)
+                // The overlay is silent, including when suppressed on the dashboard.
+                if (level.chimes && popups == null) NotificationSound.play(context)
             }
         }
     }

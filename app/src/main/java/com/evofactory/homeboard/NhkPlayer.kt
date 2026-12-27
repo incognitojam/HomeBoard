@@ -90,7 +90,9 @@ internal fun NhkPlayer(onClose: () -> Unit) {
             play()
         }
         player = stream
+        MainActivity.dashboardVisible.value = false
         onDispose {
+            MainActivity.dashboardVisible.value = MainActivity.inFront
             activity.removeOnNewIntentListener(home)
             player = null
             stream.release()

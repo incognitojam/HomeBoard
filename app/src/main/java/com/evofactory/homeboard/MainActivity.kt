@@ -36,6 +36,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -524,6 +525,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         inFront = true
+        dashboardVisible.value = true
         HaPopupService.sync(this)
         // The home override may have switched itself off meanwhile
         updateReplaceHome()
@@ -540,6 +542,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         inFront = false
+        dashboardVisible.value = false
         leftFrontAt = SystemClock.elapsedRealtime()
         window.decorView.removeCallbacks(confirmStarted)
     }
@@ -587,6 +590,9 @@ class MainActivity : ComponentActivity() {
         @Volatile
         var inFront = false
             private set
+
+        // The fullscreen player covers the dashboard without pausing this activity.
+        internal val dashboardVisible = MutableStateFlow(false)
 
         /** When it last stopped being in front, in [SystemClock.elapsedRealtime] */
         @Volatile
