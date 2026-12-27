@@ -136,19 +136,21 @@ internal class HaPopups(private val context: Context) {
                 setColor(0xff374858.toInt())
             }
         }
+        val title = popup.item.title?.takeIf { it.isNotBlank() }
         val copy = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), 0, 0, 0)
             addView(TextView(context).apply {
-                text = popup.item.title?.takeIf { it.isNotBlank() } ?: "Home Assistant"
+                text = title ?: popup.item.message
                 setTextColor(Color.WHITE)
                 textSize = 18f
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 includeFontPadding = false
                 maxWidth = dp(320)
-                maxLines = 1
+                maxLines = if (title == null) 3 else 1
                 ellipsize = TextUtils.TruncateAt.END
             })
+            if (title == null) return@apply
             addView(TextView(context).apply {
                 text = popup.item.message
                 setTextColor(0xffd1d7df.toInt())
