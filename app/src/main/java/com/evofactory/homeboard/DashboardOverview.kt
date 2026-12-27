@@ -1,8 +1,8 @@
 package com.evofactory.homeboard
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -15,6 +15,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import java.time.DayOfWeek
@@ -180,6 +181,19 @@ private fun NoticeStrip(notices: List<Reading>, connection: HaConnection) {
 }
 
 @Composable
+private fun EnergyIcon(symbol: String) {
+    val (drawable, tint) = when (symbol.substringAfter(':')) {
+        "flash" -> R.drawable.ic_energy_bolt to SunYellow
+        "fire", "gas-burner", "meter-gas" -> R.drawable.ic_gas_flame to Color(0xFF82D5FF)
+        else -> return MdiIcon(symbol, size = 26.dp, color = Color(0xFFFFAD77))
+    }
+    Icon(
+        painterResource(drawable), contentDescription = null, tint = tint,
+        modifier = Modifier.size(32.dp).background(tint.copy(alpha = 0.15f), CircleShape).padding(5.dp),
+    )
+}
+
+@Composable
 private fun EnergyCard(costs: List<Reading>, connection: HaConnection, modifier: Modifier) {
     val values = costs.map { it.value(connection) }
     val day = sharedCostDay(values)
@@ -191,12 +205,7 @@ private fun EnergyCard(costs: List<Reading>, connection: HaConnection, modifier:
         }
         costs.forEachIndexed { index, cost ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                val icon = cost.symbol(connection)
-                when (icon.substringAfter(':')) {
-                    "fire", "gas-burner", "meter-gas" -> Image(painterResource(R.drawable.ic_gas_flame), contentDescription = null)
-                    "flash" -> MdiIcon(icon, size = 26.dp, color = SunYellow)
-                    else -> MdiIcon(icon, size = 26.dp, color = Color(0xFFFFAD77))
-                }
+                EnergyIcon(cost.symbol(connection))
                 val label = cost.name ?: connection.entities[cost.id]?.name.orEmpty()
                 val date = values[index].substringAfterLast(" · ", "")
                 Column(Modifier.weight(1f)) {
