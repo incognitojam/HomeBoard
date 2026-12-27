@@ -133,19 +133,38 @@ class DashboardOverviewTest {
         assertEquals(5, full.switches.buttons(full.switches.parts.first(), emptyMap()).size)
     }
 
-    @Test fun fiveNoticesKeepTheOverviewWhetherVisibleOrHidden() {
+    @Test fun everyCombinationOfFiveNoticesFitsTwoRowsInDashboardOrder() {
         val config = config(5)
         val cards = config.getJSONArray("views").getJSONObject(0).getJSONArray("sections").getJSONObject(3).getJSONArray("cards")
-        cards.put(JSONObject(cards.getJSONObject(2).toString()).put("entity", "sensor.extra"))
+        val extra = JSONObject(cards.getJSONObject(2).toString()).put("entity", "sensor.extra")
+        extra.getJSONArray("visibility").getJSONObject(0).put("entity", "sensor.extra")
+        cards.put(extra)
         val board = parseDashboard(config)!!
         val source = board.views.single()
         val full = source.overview()!!
-        assertEquals(listOf(2, 3), full.noticeRows.map { it.size })
-        assertEquals(full.notices, full.noticeRows.flatten())
-        val quiet = board.visible(emptyMap()).views.single().overview()!!
-        assertTrue(quiet.notices.isEmpty())
-        assertTrue(quiet.noticeRows.isEmpty())
-        assertEquals("demo_5", quiet.actions.taps[4]?.service)
+        assertEquals(5, full.notices.size)
+        for (mask in 0 until 32) {
+            val expected = full.notices.filterIndexed { i, _ -> mask and (1 shl i) != 0 }.map { it.id }
+            val visible = board.visible(expected.associateWith { "active" }).views.single().overview()!!
+            val rows = noticeRows(visible.notices.map { 200 }, 872, 24)
+            assertEquals(expected, rows.flatMap { row -> row.map { visible.notices[it].id } })
+            assertTrue(rows.size <= 2)
+            assertEquals("demo_5", visible.actions.taps[4]?.service)
+            assertEquals(full.switches.ids.take(5), visible.switches.ids.take(5))
+        }
+    }
+
+    @Test fun longAlertsKeepRoomAtEitherEndOfTheStrip() {
+        val widths = listOf(550, 190, 220, 150, 160)
+        assertEquals(listOf(0..1, 2..4), noticeRows(widths, 872, 24))
+        assertEquals(listOf(0..2, 3..4), noticeRows(widths.reversed(), 872, 24))
+        assertEquals(listOf(0..1), noticeRows(listOf(550, 298), 872, 24))
+        assertEquals(listOf(0..0, 1..1), noticeRows(listOf(550, 299), 872, 24))
+    }
+
+    @Test fun longMiddleAlertCanUseItsOwnLineWithoutReordering() {
+        val widths = listOf(190, 220, 550, 150, 160)
+        assertEquals(listOf(0..1, 2..2, 3..4), noticeRows(widths, 872, 24))
     }
 
     @Test fun incompleteOrUnmarkedViewsKeepTheStandardRenderer() {

@@ -1,5 +1,6 @@
 package com.evofactory.homeboard
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -8,6 +9,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,14 +50,22 @@ internal class DashboardOverview(
     val notices: List<Reading>,
     val actions: SensorCard,
     val switches: SensorCard,
-) {
-    // Reserve at most two rows, leaving more room for a long first alert.
-    val noticeRows: List<List<Reading>>
-        get() {
-            if (notices.size <= 2) return listOfNotNull(notices.takeIf { it.isNotEmpty() })
-            val split = maxOf(2, notices.size / 2)
-            return listOf(notices.take(split), notices.drop(split))
-        }
+)
+
+// Keep dashboard order and choose the least crowded split, wherever the longest alert is.
+internal fun noticeRows(widths: List<Int>, available: Int, gap: Int): List<IntRange> {
+    if (widths.isEmpty()) return emptyList()
+    val total = widths.sum() + gap * widths.lastIndex
+    if (widths.size == 1 || total <= available) return listOf(widths.indices)
+    val ends = widths.runningFold(-gap) { sum, width -> sum + gap + width }
+    val split = (1..widths.lastIndex).minBy { maxOf(ends[it], total - ends[it] - gap) }
+    if (widths.size > 2 && (ends[split] > available || total - ends[split] - gap > available)) {
+        // A long notice between two groups may need a line of its own.
+        val left = ends.indexOfLast { it <= available }.coerceIn(1, widths.size - 2)
+        val right = ends.indexOfFirst { total - it - gap <= available }.coerceIn(left + 1, widths.lastIndex)
+        return listOf(0 until left, left until right, right..widths.lastIndex)
+    }
+    return listOf(0 until split, split..widths.lastIndex)
 }
 
 // Only replace the standard renderer when every visible item fits the requested layout.
@@ -121,26 +133,44 @@ internal fun Overview(
             }
             Box(Modifier.weight(31f)) { OverviewLights(board.switches, connection, up, entry) }
         }
-        Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 40.dp, max = 60.dp), contentAlignment = Alignment.Center) {
             val status = haStatusMessage(connection)
             if (status != null) {
                 Text(status, style = HomeBody)
-            } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    board.noticeRows.forEach { notices ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                            notices.forEach { notice ->
-                                Row(
-                                    if (notice === board.notices.first() && notices.size > 1) Modifier.widthIn(max = 540.dp)
-                                    else Modifier.weight(1f, fill = false),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    MdiIcon(notice.symbol(connection), size = 20.dp, color = OverviewAccent)
-                                    val name = notice.name ?: connection.entities[notice.id]?.name.orEmpty()
-                                    Text("$name  ${notice.value(connection)}", style = HomeBody, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
+            } else if (board.notices.isNotEmpty()) {
+                NoticeStrip(board.notices, connection)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoticeStrip(notices: List<Reading>, connection: HaConnection) {
+    val measurer = rememberTextMeasurer()
+    val labels = notices.map { notice ->
+        val name = notice.name ?: connection.entities[notice.id]?.name.orEmpty()
+        "$name  ${notice.value(connection)}"
+    }
+    val icon = 20.dp
+    val space = 8.dp
+    val gap = 24.dp
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val density = LocalDensity.current
+        val widths = labels.map {
+            measurer.measure(it, HomeBody, maxLines = 1).size.width + with(density) { icon.roundToPx() + space.roundToPx() }
+        }
+        val rows = noticeRows(widths, constraints.maxWidth, with(density) { gap.roundToPx() })
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            rows.forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { i ->
+                        Row(
+                            Modifier.weight(widths[i].toFloat(), fill = false),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(space),
+                        ) {
+                            MdiIcon(notices[i].symbol(connection), size = icon, color = OverviewAccent)
+                            Text(labels[i], style = HomeBody, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -162,7 +192,11 @@ private fun EnergyCard(costs: List<Reading>, connection: HaConnection, modifier:
         costs.forEachIndexed { index, cost ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 val icon = cost.symbol(connection)
-                MdiIcon(icon, size = 20.dp, color = if (icon.substringAfter(':') == "flash") SunYellow else Color(0xFFFFAD77))
+                when (icon.substringAfter(':')) {
+                    "fire", "gas-burner", "meter-gas" -> Image(painterResource(R.drawable.ic_gas_flame), contentDescription = null)
+                    "flash" -> MdiIcon(icon, size = 26.dp, color = SunYellow)
+                    else -> MdiIcon(icon, size = 26.dp, color = Color(0xFFFFAD77))
+                }
                 val label = cost.name ?: connection.entities[cost.id]?.name.orEmpty()
                 val date = values[index].substringAfterLast(" · ", "")
                 Column(Modifier.weight(1f)) {
