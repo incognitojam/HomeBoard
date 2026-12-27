@@ -157,6 +157,7 @@ private class CardBuilder(
     private val trends = mutableMapOf<Int, HaTrend>()
     private val presets = mutableMapOf<Int, List<String>>()
     private val labels = mutableMapOf<Int, String>()
+    private val images = mutableMapOf<Int, String>()
     private val roles = mutableMapOf<Int, String>()
     private val icons = mutableMapOf<Int, String>()
     private val taps = mutableMapOf<Int, HaTap>()
@@ -200,7 +201,7 @@ private class CardBuilder(
             cards += SensorCard(
                 "$prefix-$block", title?.text.orEmpty(), ids.toList(), subtitles.filterKeys { it < ids.size }, gauges.toMap(), graphs.toMap(),
                 titleIcon = title?.icon, titleSmall = title?.small == true, trends = trends.toMap(), presets = presets.toMap(), labels = labels.toMap(), taps = taps.toMap(),
-                roles = roles.toMap(), icons = icons.toMap(), splits = splits.filterKeys { it < ids.size },
+                images = images.toMap(), roles = roles.toMap(), icons = icons.toMap(), splits = splits.filterKeys { it < ids.size },
             )
         }
         block++
@@ -212,6 +213,7 @@ private class CardBuilder(
         trends.clear()
         presets.clear()
         labels.clear()
+        images.clear()
         roles.clear()
         icons.clear()
         taps.clear()
@@ -276,6 +278,7 @@ private class CardBuilder(
                 if (trend != null) {
                     trends[place] = HaTrend(trend.optDouble("hours_to_show").takeIf { it > 0 } ?: 24.0, haColor(card.string("color")))
                 }
+                card.string("homeboard_image")?.takeIf { it.length <= 128 * 1024 }?.let { images[place] = it }
                 card.string("homeboard_role")?.let { roles[place] = it }
                 // The presets its climate-preset-modes feature lists: without a list, all of the entity's show
                 val presetFeature = card.optJSONArray("features").objects().firstOrNull { it.string("type") == "climate-preset-modes" }

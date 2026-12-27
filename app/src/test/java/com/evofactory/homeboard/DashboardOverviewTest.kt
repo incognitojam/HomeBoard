@@ -13,6 +13,26 @@ class DashboardOverviewTest {
         assertNull(sharedCostDay(listOf("—", "—")))
     }
 
+    @Test fun artworkStaysWithItsActionWhenAnotherTileDisappears() {
+        val config = JSONObject("""{"views":[{"sections":[{"cards":[
+            {"type":"tile","entity":"sensor.status","visibility":[{"entity":"sensor.status","state":"on"}]},
+            {"type":"tile","entity":"script.example","name":"Example","icon":"mdi:play","homeboard_image":"YWJj",
+             "tap_action":{"action":"perform-action","perform_action":"script.example"}},
+            {"type":"tile","entity":"script.other","homeboard_image":"${"x".repeat(131073)}"}
+        ]},{"cards":[{"type":"tile","entity":"script.next"}]}]}]}""")
+        val source = parseDashboard(config)!!
+        for (state in listOf("on", "off")) {
+            val cards = source.visible(mapOf("sensor.status" to state)).views.single().cards
+            val card = cards.first()
+            val index = card.ids.indexOf("script.example")
+            assertEquals(mapOf(index to "YWJj"), card.images)
+            assertEquals("example", card.taps[index]?.service)
+            assertEquals("mdi:play", card.icons[index])
+            assertEquals("Example", card.labels[index])
+            assertTrue(cards.last().images.isEmpty())
+        }
+    }
+
     private fun config(): JSONObject {
         fun reading(role: String, index: Int, conditional: Boolean = false): String {
             val id = "sensor.${role}_$index"

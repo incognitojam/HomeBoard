@@ -2,6 +2,8 @@
 package com.evofactory.homeboard
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,12 +43,16 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -85,6 +91,9 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import java.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.round
@@ -113,6 +122,7 @@ class SensorCard(
     val trends: Map<Int, HaTrend> = emptyMap(),
     val presets: Map<Int, List<String>> = emptyMap(),
     val labels: Map<Int, String> = emptyMap(),
+    val images: Map<Int, String> = emptyMap(),
     val roles: Map<Int, String> = emptyMap(),
     val icons: Map<Int, String> = emptyMap(),
     // What OK runs, by place in [ids], where the dashboard gives it an action to run: shown as a
@@ -1479,6 +1489,19 @@ internal fun SwitchMark(on: Boolean, color: Color) {
     }
 }
 
+// Bound decoded dimensions as well as the encoded size in the dashboard parser.
+private fun tileArtwork(encoded: String): ImageBitmap? {
+    val bytes = try {
+        Base64.getDecoder().decode(encoded)
+    } catch (_: IllegalArgumentException) {
+        return null
+    }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outMimeType != "image/png" || bounds.outWidth !in 1..512 || bounds.outHeight !in 1..512) return null
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+}
+
 /**
  * A scene, script or button, as a button the width of its card; greyed out until connected, and
  * while one runs. With a [tap], a dashboard card whose tap runs an action: OK runs that, known as
@@ -1487,20 +1510,20 @@ internal fun SwitchMark(on: Boolean, color: Color) {
 @Composable
 private fun ActionButton(
     connection: HaConnection, id: String, name: String?, raised: Boolean, modifier: Modifier,
-    tap: HaTap? = null, tapKey: String? = null, tile: Boolean = false, icon: String? = null,
+    tap: HaTap? = null, tapKey: String? = null, tile: Boolean = false, icon: String? = null, artwork: String? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     val entity = connection.entities[id]
-    val key = if (tap == null) id else tapKey ?: id
+    val actionKey = if (tap == null) id else tapKey ?: id
     val domainIcon = defaultHaIcon(if (isTapKey(id)) tap?.domain.orEmpty() else id.substringBefore('.'), null, "")
     val ready = connection.session != null && connection.runningAction == null
     // Lit as a switch that's on while its entity is on (Home Assistant colours its icon then)
     val lit = tap?.lightsWhenOn == true && entity != null && haIsActive(entity.state)
     val content = if (lit) SwitchKnob else colors.onSurface
     Surface(
-        onClick = { if (tap != null) connection.runTap(key, tap, scope, context) else connection.runAction(id, scope, context) },
+        onClick = { if (tap != null) connection.runTap(actionKey, tap, scope, context) else connection.runAction(id, scope, context) },
         modifier = modifier.fillMaxWidth(),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
@@ -1516,6 +1539,26 @@ private fun ActionButton(
         val symbol = icon ?: tap?.icon ?: entity?.icon ?: domainIcon
         val label = name ?: entity?.name ?: tap?.let { "${it.domain}.${it.service}" } ?: id
         if (tile) {
+            if (artwork != null) {
+                val image by key(artwork) {
+                    produceState<ImageBitmap?>(null) { value = withContext(Dispatchers.Default) { tileArtwork(artwork) } }
+                }
+                val bitmap = image
+                if (bitmap != null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Image(
+                            bitmap, contentDescription = label, modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop, alpha = if (ready) 1f else 0.5f,
+                        )
+                        if (connection.runningAction == actionKey) {
+                            Text("Running…", Modifier.background(Color.Black.copy(alpha = 0.75f)).padding(6.dp), style = HomeBody)
+                        } else if (lit) {
+                            Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(10.dp).background(SwitchOn, CircleShape))
+                        }
+                    }
+                    return@Surface
+                }
+            }
             Column(
                 Modifier.fillMaxSize().padding(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1523,7 +1566,7 @@ private fun ActionButton(
             ) {
                 MdiIcon(symbol, fallback = domainIcon, color = LocalContentColor.current, size = 40.dp)
                 Text(
-                    if (connection.runningAction == key) "Running…" else label,
+                    if (connection.runningAction == actionKey) "Running…" else label,
                     style = HomeBody, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1542,7 +1585,7 @@ private fun ActionButton(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (connection.runningAction == key) {
+            if (connection.runningAction == actionKey) {
                 Text("Running…", style = MaterialTheme.typography.bodySmall)
             } else if (tap?.showsState == true && entity != null && !isHaAction(id)) {
                 Text(entity.reading, style = HomeBody, maxLines = 1)
@@ -1577,7 +1620,10 @@ internal fun OverviewControls(
                         .then(if (gridEntry != null && i == 2) Modifier.focusRequester(gridEntry) else Modifier)
                         .focusProperties { if (row == 0) this.up = up }
                     if (grid) {
-                        ActionButton(connection, id, card.labels[i], false, modifier, card.taps[i], "${card.key}:$i", tile = true, icon = card.icons[i])
+                        ActionButton(
+                            connection, id, card.labels[i], false, modifier, card.taps[i], "${card.key}:$i",
+                            tile = true, icon = card.icons[i], artwork = card.images[i],
+                        )
                     } else {
                         ToggleRow(connection, id, card.labels[i], modifier, card.icons[i], iconSize = 26.dp)
                     }

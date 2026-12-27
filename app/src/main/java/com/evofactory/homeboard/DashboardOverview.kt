@@ -110,7 +110,8 @@ internal fun Overview(
                 ) {
                     board.costs.forEachIndexed { index, cost ->
                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            MdiIcon(cost.symbol(connection), size = 24.dp)
+                            val icon = cost.symbol(connection)
+                            MdiIcon(icon, size = 24.dp, color = if (icon.substringAfter(':') == "flash") SunYellow else Color.Unspecified)
                             val price = if (day == null) costs[index] else costs[index].substringBeforeLast(" · ")
                             Text(price, style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }

@@ -2,6 +2,8 @@
 package com.evofactory.homeboard
 
 import android.text.format.DateFormat
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -99,7 +108,7 @@ fun WeatherReading(
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MdiIcon(weatherIcon(entity?.state), size = 48.dp, color = OverviewAccent)
+                OverviewWeatherIcon(entity?.state, 48.dp)
                 Text(temperature, style = HomeHeading.copy(fontSize = 42.sp, lineHeight = 48.sp), maxLines = 1)
                 Column {
                     Text(condition, style = HomeBody, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -126,7 +135,8 @@ fun WeatherReading(
                             Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(if (indoor != null) 4.dp else 0.dp),
                         ) {
-                            MdiIcon(weatherIcon(hours[index].condition), size = iconSize)
+                            if (indoor != null) OverviewWeatherIcon(hours[index].condition, iconSize)
+                            else MdiIcon(weatherIcon(hours[index].condition), size = iconSize)
                             Text(labels[index], style = labelStyle, maxLines = 1)
                         }
                     }
@@ -137,3 +147,40 @@ fun WeatherReading(
 }
 
 private fun degrees(value: Double) = "${value.roundToInt()}°"
+
+internal val SunYellow = Color(0xFFFFCE55)
+private val RainBlue = Color(0xFF63BCFF)
+private val CloudWhite = Color(0xFFF1F6FF)
+private val cloud by lazy {
+    PathParser().parsePathString("M13 38a11 11 0 0 1 0-22 15 15 0 0 1 29 4 9 9 0 0 1 1 18Z").toPath()
+}
+
+@Composable
+private fun OverviewWeatherIcon(condition: String?, iconSize: Dp) {
+    when (condition) {
+        "sunny" -> MdiIcon(weatherIcon(condition), size = iconSize, color = SunYellow)
+        "rainy" -> MdiIcon("mdi:water", size = iconSize, color = RainBlue)
+        "cloudy", "partlycloudy", "pouring" -> Canvas(Modifier.size(iconSize)) {
+            val factor = size.width / 56f
+            withTransform({ scale(factor, factor, Offset.Zero) }) {
+                when (condition) {
+                    "cloudy" -> withTransform({ translate(1f, 4f) }) { drawPath(cloud, Color(0xFFC3D2DF)) }
+                    "partlycloudy" -> {
+                        drawCircle(SunYellow, 14f, Offset(36f, 17f))
+                        withTransform({ translate(0f, 18f); scale(.82f, .82f, Offset.Zero) }) {
+                            drawPath(cloud, OverviewColors.surface, style = Stroke(4f))
+                            drawPath(cloud, CloudWhite)
+                        }
+                    }
+                    "pouring" -> {
+                        withTransform({ translate(2f, -5f); scale(.94f, .94f, Offset.Zero) }) { drawPath(cloud, CloudWhite) }
+                        for (x in 15..43 step 14) {
+                            drawLine(RainBlue, Offset(x.toFloat(), 36f), Offset(x - 5f, 49f), 6f, StrokeCap.Round)
+                        }
+                    }
+                }
+            }
+        }
+        else -> MdiIcon(weatherIcon(condition), size = iconSize, color = CloudWhite)
+    }
+}
