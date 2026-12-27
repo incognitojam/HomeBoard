@@ -7,6 +7,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,59 +96,60 @@ internal fun Overview(
     entry: FocusRequester, modifier: Modifier,
 ) {
     Column(modifier) {
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.weight(33f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceEvenly) {
+        val panel = Modifier.fillMaxHeight().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(68f).then(panel).padding(horizontal = 14.dp), verticalArrangement = Arrangement.SpaceEvenly) {
                 val id = board.weather
                 WeatherReading(connection.entities[id], connection.hourly[id], connection.daily[id], board.rainEntity?.let { connection.entities[it] }) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MdiIcon(board.indoor.first().symbol(connection), size = 26.dp, color = MaterialTheme.colorScheme.onSurface)
+                        MdiIcon(board.indoor.first().symbol(connection), size = 24.dp, color = MaterialTheme.colorScheme.onSurface)
                         Text(board.indoor.joinToString(" · ") { it.value(connection) }, style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.15f)))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MdiIcon(board.summary.symbol(connection), size = 26.dp, color = summaryIconColor(connection.entities[board.summary.id]))
-                    Text(board.summary.value(connection), style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
                 val costs = board.costs.map { it.value(connection) }
                 val day = sharedCostDay(costs)
-                Row(
-                    Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
                     board.costs.forEachIndexed { index, cost ->
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             val icon = cost.symbol(connection)
-                            MdiIcon(icon, size = 24.dp, color = if (icon.substringAfter(':') == "flash") SunYellow else Color.Unspecified)
+                            MdiIcon(icon, size = 24.dp, color = if (icon.substringAfter(':') == "flash") SunYellow else Color(0xFFFFAD77))
                             val price = if (day == null) costs[index] else costs[index].substringBeforeLast(" · ")
-                            Text(price, style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(price, style = HomeHeading, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     if (day != null) Text(day, style = HomeBody, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Box(Modifier.weight(28f)) {
-                OverviewControls(board.actions, connection, up, entry, board.nhkLive)
-            }
-            Box(Modifier.weight(26f)) { OverviewControls(board.switches, connection, up) }
+            Box(Modifier.weight(32f)) { OverviewLights(board.switches, connection, up, entry) }
         }
-        // Two lines always fit. A wash ending or a tariff starting must not move the controls.
-        Column(Modifier.fillMaxWidth().height(54.dp), verticalArrangement = Arrangement.Center) {
-            // Give the first notice its natural width so a long alert keeps its location text.
-            val split = if (board.notices.size <= 2) 1 else 2
-            for (row in listOf(board.notices.take(split), board.notices.drop(split))) {
-                if (row.isEmpty()) continue
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally)) {
-                    row.forEach { notice ->
-                        Row(
-                            Modifier.height(25.dp).then(
-                                if (notice === board.notices.first()) Modifier else Modifier.weight(1f, fill = false)
-                            ),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            MdiIcon(notice.symbol(connection), color = OverviewAccent)
-                            val name = notice.name ?: connection.entities[notice.id]?.name.orEmpty()
-                            Text("$name  ${notice.value(connection)}", style = HomeBody, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val status = haStatusMessage(connection)
+        if (status != null) {
+            Box(Modifier.fillMaxWidth().height(50.dp), contentAlignment = Alignment.Center) { Text(status, style = HomeBody) }
+            return@Column
+        }
+        Row(Modifier.fillMaxWidth().height(50.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) {
+            Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MdiIcon(board.summary.symbol(connection), size = 24.dp, color = summaryIconColor(connection.entities[board.summary.id]))
+                Text(board.summary.value(connection), style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (board.notices.isNotEmpty()) Column(Modifier.weight(2f, fill = false)) {
+                // Give the first notice its natural width so a long alert keeps its location text.
+                val split = if (board.notices.size <= 2) 1 else 2
+                for (row in listOf(board.notices.take(split), board.notices.drop(split))) {
+                    if (row.isEmpty()) continue
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally)) {
+                        row.forEach { notice ->
+                            Row(
+                                Modifier.height(25.dp).then(
+                                    if (notice === board.notices.first()) Modifier else Modifier.weight(1f, fill = false)
+                                ),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                MdiIcon(notice.symbol(connection), color = OverviewAccent)
+                                val name = notice.name ?: connection.entities[notice.id]?.name.orEmpty()
+                                Text("$name  ${notice.value(connection)}", style = HomeBody, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }

@@ -249,7 +249,7 @@ private val MinCardWidth = 280.dp
  */
 @OptIn(ExperimentalFoundationApi::class) // LocalBringIntoViewSpec
 @Composable
-fun HaAssistantTab(
+internal fun HaAssistantTab(
     connection: HaConnection,
     homeAssistantSet: Boolean,
     entityIds: List<String>,
@@ -273,7 +273,8 @@ fun HaAssistantTab(
     // The view shown last, kept by the caller so the tab comes back to it, and where to keep the one chosen
     shownView: String? = null,
     onShowView: ((String) -> Unit)? = null,
-    onOverviewChange: (Boolean) -> Unit,
+    onOverviewChange: (DashboardOverview?) -> Unit,
+    gridShown: Boolean,
     overviewEntry: FocusRequester,
 ) {
     val source = connection.dashboard(dashboard)
@@ -363,10 +364,10 @@ fun HaAssistantTab(
         val view = views.getOrNull(viewIndex)
         val overview = remember(view) { view?.overview() }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            if (overview != null && maxWidth - inset * 2 >= 800.dp && maxHeight >= 306.dp) {
-                DisposableEffect(Unit) {
-                    onOverviewChange(true)
-                    onDispose { onOverviewChange(false) }
+            if (overview != null && maxWidth - inset * 2 >= 800.dp && maxHeight >= 228.dp + (if (gridShown) 0.dp else extraGridHeight(maxWidth))) {
+                DisposableEffect(overview) {
+                    onOverviewChange(overview)
+                    onDispose { onOverviewChange(null) }
                 }
                 Overview(overview, connection, cardsUp, overviewEntry, Modifier.fillMaxSize().padding(horizontal = inset))
                 return@BoxWithConstraints
@@ -460,7 +461,7 @@ fun HaAssistantTab(
                 }
             }
         }
-        message?.let {
+        if (!gridShown) message?.let {
             Text(
                 it,
                 style = MaterialTheme.typography.bodySmall,
@@ -1509,9 +1510,9 @@ private fun tileArtwork(encoded: String): ImageBitmap? {
  * [tapKey] while it runs, and it shows its entity's reading, if it has one.
  */
 @Composable
-private fun ActionButton(
+internal fun ActionButton(
     connection: HaConnection, id: String, name: String?, raised: Boolean, modifier: Modifier,
-    tap: HaTap? = null, tapKey: String? = null, tile: Boolean = false, compact: Boolean = false, icon: String? = null, artwork: String? = null,
+    tap: HaTap? = null, tapKey: String? = null, tile: Boolean = false, onLongClick: (() -> Unit)? = null, icon: String? = null, artwork: String? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1532,6 +1533,7 @@ private fun ActionButton(
     val focusedColor = if (lit) SwitchOn else if (tile) Color(0xFF435E79) else HigherSurface
     Surface(
         onClick = { if (tap != null) connection.runTap(actionKey, tap, scope, context) else connection.runAction(id, scope, context) },
+        onLongClick = onLongClick,
         modifier = if (tile) modifier.fillMaxWidth().artworkFocus(bitmap, focusedColor) else modifier.fillMaxWidth(),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
@@ -1564,12 +1566,12 @@ private fun ActionButton(
             Column(
                 Modifier.fillMaxSize().padding(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 6.dp, Alignment.CenterVertically),
+                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
             ) {
-                MdiIcon(symbol, fallback = domainIcon, color = LocalContentColor.current, size = if (compact) (24 / LocalDensity.current.fontScale.coerceAtLeast(1f)).dp else 40.dp)
+                MdiIcon(symbol, fallback = domainIcon, color = LocalContentColor.current, size = (24 / LocalDensity.current.fontScale.coerceAtLeast(1f)).dp)
                 Text(
                     if (connection.runningAction == actionKey) "Running…" else label,
-                    style = if (compact) OverviewDetail else HomeBody, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = OverviewDetail, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
             return@Surface
@@ -1597,68 +1599,24 @@ private fun ActionButton(
 }
 
 @Composable
-internal fun OverviewControls(
-    card: SensorCard, connection: HaConnection, up: FocusRequester, gridEntry: FocusRequester? = null,
-    nhkLive: Boolean = false,
-) {
-    val grid = gridEntry != null
-    val columns = if (grid) 2 else 1
-    val rows = if (grid) 2 else card.ids.count(::isHaToggle)
-    val extraAction = grid && card.ids.getOrNull(4)?.let(::isHaAction) == true
+internal fun OverviewLights(card: SensorCard, connection: HaConnection, up: FocusRequester, entry: FocusRequester) {
+    val count = card.ids.count(::isHaToggle)
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
-            .padding(horizontal = CardSidePadding, vertical = CardVertical),
-        verticalArrangement = Arrangement.spacedBy(if (grid) 8.dp else 4.dp),
+            .padding(horizontal = CardSidePadding, vertical = 6.dp),
     ) {
-        if (!nhkLive) card.heading?.let { CardHeading(it) }
-        repeat(rows) { row ->
-            Row(
-                Modifier.weight(1f).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                repeat(columns) { col ->
-                    val i = row * columns + col
-                    val id = card.ids[i]
-                    val modifier = Modifier.weight(1f)
-                        .then(if (gridEntry != null && !nhkLive && !extraAction && i == 2) Modifier.focusRequester(gridEntry) else Modifier)
-                        .focusProperties { if (row == 0) this.up = up }
-                    if (grid) {
-                        ActionButton(
-                            connection, id, card.labels[i], false, modifier, card.taps[i], "${card.key}:$i",
-                            tile = true, compact = extraAction || nhkLive, icon = card.icons[i], artwork = card.images[i],
-                        )
-                    } else {
-                        ToggleRow(connection, id, card.labels[i], modifier, card.icons[i], iconSize = 26.dp)
-                    }
-                }
-            }
-        }
-        if (nhkLive) {
-            Row(
-                Modifier.weight(1f).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            ) {
-                NhkTile(Modifier.weight(1f).focusRequester(checkNotNull(gridEntry)))
-                if (extraAction) {
-                    ActionButton(
-                        connection, card.ids[4], card.labels[4], false, Modifier.weight(1f),
-                        card.taps[4], "${card.key}:4", tile = true, compact = true,
-                        icon = card.icons[4], artwork = card.images[4],
-                    )
-                }
-            }
-        } else if (extraAction) {
-            ActionButton(
-                connection, card.ids[4], card.labels[4], false, Modifier.focusRequester(checkNotNull(gridEntry)),
-                card.taps[4], "${card.key}:4", icon = card.icons[4],
-            )
+        card.heading?.let { CardHeading(it) }
+        repeat(count) { i ->
+            val modifier = Modifier.weight(1f)
+                .then(if (i == count - 1) Modifier.focusRequester(entry) else Modifier)
+                .focusProperties { if (i == 0) this.up = up }
+            ToggleRow(connection, card.ids[i], card.labels[i], modifier, card.icons[i], iconSize = 24.dp)
         }
     }
 }
 
 @Composable
-private fun NhkTile(modifier: Modifier) {
+internal fun NhkTile(modifier: Modifier, onLongClick: () -> Unit) {
     val context = LocalContext.current
     var showPlayer by remember { mutableStateOf(false) }
     if (showPlayer) NhkPlayer { showPlayer = false }
@@ -1671,6 +1629,7 @@ private fun NhkTile(modifier: Modifier) {
     }
     Surface(
         onClick = { showPlayer = true },
+        onLongClick = onLongClick,
         modifier = modifier.fillMaxHeight().artworkFocus(banner, Color.White).semantics {
             contentDescription = "Play NHK World live"
         },

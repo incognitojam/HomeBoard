@@ -110,7 +110,9 @@ class MainActivity : ComponentActivity() {
         frigate = prefs.frigate
         setContent {
             val haConnection = rememberHaConnection(haServer, haEntities, haDisplay.dashboards, haDeviceNameChosen)
-            var combined by remember { mutableStateOf(false) }
+            var overview by remember { mutableStateOf<DashboardOverview?>(null) }
+            var channelSlots by remember { mutableStateOf(prefs.channelSlots) }
+            val combined = overview != null
             MaterialTheme(colorScheme = if (combined) OverviewColors else AppColorScheme) {
                 // HomeBoard settings › Background
                 Surface(
@@ -209,7 +211,8 @@ class MainActivity : ComponentActivity() {
                             shownView = haViewShown,
                             onShowView = { haViewShown = it },
                             overviewEntry = overviewEntry,
-                            onOverviewChange = { combined = it },
+                            onOverviewChange = { overview = it },
+                            gridShown = combined,
                             modifier = Modifier.weight(1f).fillMaxWidth().padding(top = EdgePadding),
                         )
                         Spacer(Modifier.height(EdgePadding - TileGrowRoom))
@@ -229,7 +232,17 @@ class MainActivity : ComponentActivity() {
                                     saveOrder(visible.map { it.key } + app.key)
                                     saveHidden(hidden - app.key)
                                 },
-                                onReorder = { list -> saveOrder(list.map { it.key }) },
+                                onReorder = { keys ->
+                                    saveOrder(keys.filterNot { it.startsWith("channel:") })
+                                    if (combined) {
+                                        channelSlots = channelSlots + keys.withIndex().filter { it.value.startsWith("channel:") }
+                                            .associate { it.value to it.index }
+                                        prefs.channelSlots = channelSlots
+                                    }
+                                },
+                                board = overview,
+                                connection = haConnection,
+                                channelSlots = channelSlots,
                                 overviewEntry = overviewEntry.takeIf { combined },
                                 goToFirstTile = goToFirstTile,
                                 onFirstTileSelected = { firstTileSelected = it },

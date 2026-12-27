@@ -17,6 +17,12 @@ class LauncherPrefs(context: Context) {
         get() = readList("order")
         set(value) = writeList("order", value)
 
+    var channelSlots: Map<String, Int>
+        get() = readList("channel_slots").mapNotNull { entry ->
+            entry.substringBefore(':').toIntOrNull()?.let { entry.substringAfter(':') to it }
+        }.toMap()
+        set(value) = writeList("channel_slots", value.map { (key, index) -> "$index:$key" })
+
     /** Package names of hidden apps, in the order they were hidden */
     var hidden: List<String>
         get() = if (!prefs.contains("hidden_list") && !prefs.contains("hidden")) listOf("com.tailscale.ipn")

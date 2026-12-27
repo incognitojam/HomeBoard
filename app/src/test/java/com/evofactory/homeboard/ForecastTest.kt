@@ -53,4 +53,20 @@ class ForecastTest {
         assertNull(rainOutlook(wet + hour(3, "snowy"), now, format, "rainy"))
         assertEquals("Rain easing around 01:00", rainOutlook(wet + hour(3, "cloudy"), now, format, "rainy"))
     }
+
+    @Test fun dryOutlookMovesFromThisAfternoonToTomorrow() {
+        val hours = (-24L..24L).map { hour(it, "sunny") }.reversed()
+        val morning = outlookPeriods(hours, now.withHour(8))
+        assertEquals(listOf(12, 15, 19, 23), morning.map { it.time!!.hour })
+        val evening = outlookPeriods(hours, now)
+        assertEquals(listOf(23, 8, 12, 16), evening.map { it.time!!.hour })
+        assertEquals(now.toLocalDate().plusDays(1), evening[1].time!!.toLocalDate())
+        assertEquals(listOf(8, 12, 16, 20), outlookPeriods(hours, now.withHour(23)).map { it.time!!.hour })
+        assertEquals(listOf(8, 12, 15, 19), outlookPeriods(hours, now.withHour(5)).map { it.time!!.hour })
+    }
+
+    @Test fun shortForecastDoesNotInventTomorrowsWeather() {
+        val hours = listOf(hour(-1, "sunny"), hour(1, "cloudy"), hour(2, "rainy"))
+        assertEquals(listOf(23), outlookPeriods(hours, now).map { it.time!!.hour })
+    }
 }

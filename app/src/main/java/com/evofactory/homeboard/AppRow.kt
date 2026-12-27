@@ -1,10 +1,11 @@
-// Modified for HomeBoard One: fit six apps and outline focus.
+// Modified for HomeBoard One: combine apps and dashboard channels in a reorderable grid.
 package com.evofactory.homeboard
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -108,6 +113,8 @@ internal fun LazyListState.slotOnScreen(key: Any): Int {
     return (tile.offset.toFloat() / (tile.size + layout.mainAxisItemSpacing)).roundToInt()
 }
 
+internal fun extraGridHeight(width: Dp) = tileWidth(width) * 9f / 16f + TileSpacing
+
 private const val TAG = "AppRow"
 
 /** Row scroll position, so it can be put back exactly after the row changes. */
@@ -168,14 +175,17 @@ fun AppRowSpace(modifier: Modifier = Modifier, content: @Composable () -> Unit) 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun AppRow(
+internal fun AppRow(
     apps: List<InstalledApp>,
     hiddenApps: List<InstalledApp>,
     showHidden: Boolean,
     onShowHiddenChange: (Boolean) -> Unit,
     onHide: (InstalledApp) -> Unit,
     onUnhide: (InstalledApp) -> Unit,
-    onReorder: (List<InstalledApp>) -> Unit,
+    onReorder: (List<String>) -> Unit,
+    board: DashboardOverview?,
+    connection: HaConnection,
+    channelSlots: Map<String, Int>,
     // Each time this goes up, the selection goes to the first tile
     goToFirstTile: Int,
     onFirstTileSelected: (Boolean) -> Unit,
@@ -185,37 +195,49 @@ fun AppRow(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    ScrollBackOnHomePress(listState)
+    val grid = rememberLazyGridState()
+    val mixed = board != null
+    if (mixed) ScrollBackOnHomePress({ !grid.canScrollBackward }) { grid.scrollToItem(0) }
+    else ScrollBackOnHomePress(listState)
+    val installed = remember(apps, hiddenApps) { (apps + hiddenApps).associateBy { it.key } }
+    val channels = remember(board) { board?.channelKeys().orEmpty() }
+    val tiles = remember(apps, channels, channelSlots) { mixedTiles(apps.map { it.key }, channels, channelSlots) }
     val focusRequesters = remember { mutableMapOf<String, FocusRequester>() }
 
-    var pendingFocus by remember { mutableStateOf(apps.firstOrNull()?.let { FocusRequest(it.key) }) }
+    var pendingFocus by remember { mutableStateOf(tiles.firstOrNull()?.let { FocusRequest(it) }) }
     // Selected as soon as it's laid out, before anything is drawn: nothing else gets the selection first
-    var firstFocus by remember { mutableStateOf(apps.firstOrNull()?.key) }
+    var firstFocus by remember { mutableStateOf(tiles.firstOrNull()) }
     var menuFor by remember { mutableStateOf<String?>(null) }
     // Where the row was when the menu opened: menu actions put it back there
     var menuScroll by remember { mutableStateOf(ScrollPosition(0, 0)) }
     // While moving a tile the row shows this working copy: OK saves it, Back cancels
-    var moveOrder by remember { mutableStateOf<List<InstalledApp>?>(null) }
-    var movingKey by remember { mutableStateOf<String?>(null) }
+    var moveOrder by remember(tiles) { mutableStateOf<List<String>?>(null) }
+    var movingKey by remember(tiles) { mutableStateOf<String?>(null) }
     // The tile sent to Android's uninstall, and where to go if it does disappear
     var uninstalling by remember { mutableStateOf<Pair<String, FocusRequest?>?>(null) }
 
     // Hidden apps always come last, after the apps you've arranged
-    val shown = (moveOrder ?: apps) + if (showHidden) hiddenApps else emptyList()
+    val shown = (moveOrder ?: tiles) + if (showHidden) hiddenApps.map { it.key } else emptyList()
     val hiddenKeys = remember(hiddenApps) { hiddenApps.map { it.key }.toSet() }
 
     var selectedKey by remember { mutableStateOf<String?>(null) }
-    val firstTileSelected = selectedKey != null && selectedKey == shown.firstOrNull()?.key
+    // Switching between the offline app row and the dashboard replaces the focus nodes.
+    val restore = remember(mixed) { selectedKey }
+    LaunchedEffect(mixed) {
+        if (restore != null) pendingFocus = (restore.takeIf { it in shown } ?: shown.firstOrNull())?.let { FocusRequest(it) }
+    }
+    val firstTileSelected = selectedKey != null && selectedKey == shown.firstOrNull()
     SideEffect { onFirstTileSelected(firstTileSelected) }
     LaunchedEffect(goToFirstTile) {
-        if (goToFirstTile > 0) pendingFocus = shown.firstOrNull()?.let { FocusRequest(it.key, ScrollPosition(0, 0)) }
+        if (goToFirstTile > 0) pendingFocus = shown.firstOrNull()?.let { FocusRequest(it, ScrollPosition(0, 0)) }
     }
 
-    fun currentScroll() = ScrollPosition(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+    fun currentScroll() = if (mixed) ScrollPosition(grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset)
+        else ScrollPosition(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
 
     LaunchedEffect(shown) {
         val (key, next) = uninstalling ?: return@LaunchedEffect
-        if (shown.none { it.key == key }) {
+        if (key !in shown) {
             uninstalling = null
             pendingFocus = next
         }
@@ -223,9 +245,11 @@ fun AppRow(
 
     LaunchedEffect(pendingFocus, shown) {
         val request = pendingFocus ?: return@LaunchedEffect
-        val index = shown.indexOfFirst { it.key == request.key }
+        val index = shown.indexOf(request.key)
         if (index < 0) return@LaunchedEffect
         when {
+            mixed && request.keep != null -> grid.scrollToItem(request.keep.index, request.keep.offset)
+            mixed -> grid.scrollToItem((index / VisibleTiles - 1).coerceAtLeast(0) * VisibleTiles)
             request.keep != null -> listState.scrollToItem(request.keep.index, request.keep.offset)
             listState.layoutInfo.visibleItemsInfo.none { it.index == index } ->
                 // Putting the tile FocusSlot places earlier at the start lands this one in the middle slot
@@ -234,21 +258,24 @@ fun AppRow(
         withFrameNanos { } // let the row lay out there, so the tile is composed and focusable
         val requester = focusRequesters[request.key]
         if (requester == null) {
-            AppLog.w(TAG, "No tile to select for ${request.key}")
+            AppLog.w(TAG, "No tile to select at $index")
         } else {
-            runCatching { requester.requestFocus() }.onFailure { AppLog.w(TAG, "Couldn't select the tile ${request.key}", it) }
+            runCatching { requester.requestFocus() }.onFailure { AppLog.w(TAG, "Couldn't select tile at $index", it) }
         }
         pendingFocus = null
     }
 
     fun shift(delta: Int) {
         val list = moveOrder ?: return
-        val from = list.indexOfFirst { it.key == movingKey }
-        val to = from + delta
+        val from = list.indexOf(movingKey)
+        val to = if (delta == VisibleTiles && from / VisibleTiles < list.lastIndex / VisibleTiles) {
+            (from + delta).coerceAtMost(list.lastIndex)
+        } else from + delta
         // Only among visible apps: hidden ones stay at the end
         if (from < 0 || to !in list.indices) return
         moveOrder = list.toMutableList().apply { add(to, removeAt(from)) }
-        scope.launch { listState.animateScrollToItem((to - FocusSlot).coerceAtLeast(0)) }
+        if (mixed) pendingFocus = FocusRequest(list[from])
+        else scope.launch { listState.animateScrollToItem((to - FocusSlot).coerceAtLeast(0)) }
     }
 
     fun endMove(save: Boolean) {
@@ -265,7 +292,8 @@ fun AppRow(
         return when (event.key) {
             Key.DirectionLeft -> { if (down) shift(-1); true }
             Key.DirectionRight -> { if (down) shift(1); true }
-            Key.DirectionUp, Key.DirectionDown -> true
+            Key.DirectionUp -> { if (mixed && down) shift(-VisibleTiles); true }
+            Key.DirectionDown -> { if (mixed && down) shift(VisibleTiles); true }
             // Act on key release so the press doesn't also "click" the tile
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { if (!down) endMove(save = true); true }
             Key.Back, Key.Escape -> { if (!down) endMove(save = false); true }
@@ -274,9 +302,10 @@ fun AppRow(
     }
 
     // Menu: Move, Hide (Unhide on a hidden tile), Info, Uninstall if possible, then Show / Don't show hidden apps
-    fun menuActions(app: InstalledApp): List<MenuAction> = buildList {
+    fun menuActions(key: String): List<MenuAction> = buildList {
+        val app = installed[key]
         val keep = menuScroll
-        if (app.key in hiddenKeys) {
+        if (app != null && key in hiddenKeys) {
             add(MenuAction("Unhide") {
                 onUnhide(app)
                 // It moves to the end of the visible apps: follow it
@@ -284,24 +313,25 @@ fun AppRow(
             })
         } else {
             add(MenuAction("Move") {
-                moveOrder = apps
-                movingKey = app.key
-                pendingFocus = FocusRequest(app.key, keep)
+                moveOrder = tiles
+                movingKey = key
+                pendingFocus = FocusRequest(key, keep)
             })
+            if (app == null) return@buildList
             add(MenuAction("Hide") {
                 // The next tile slides into this one's place and takes the selection
-                val rest = shown - app
-                val index = shown.indexOf(app)
-                (rest.getOrNull(index) ?: rest.getOrNull(index - 1))?.let { pendingFocus = FocusRequest(it.key, keep) }
+                val rest = shown - key
+                val index = shown.indexOf(key)
+                (rest.getOrNull(index) ?: rest.getOrNull(index - 1))?.let { pendingFocus = FocusRequest(it, keep) }
                 onHide(app)
             })
         }
         add(MenuAction("Info") { context.openAppInfo(app) })
         if (context.canUninstall(app)) {
             add(MenuAction("Uninstall") {
-                val index = shown.indexOf(app)
+                val index = shown.indexOf(key)
                 val next = shown.getOrNull(index + 1) ?: shown.getOrNull(index - 1)
-                uninstalling = app.key to next?.let { FocusRequest(it.key, keep) }
+                uninstalling = app.key to next?.let { FocusRequest(it, keep) }
                 context.uninstall(app)
             })
         }
@@ -324,76 +354,88 @@ fun AppRow(
         val lastPositionPx = with(LocalDensity.current) { (EdgePadding + (tileWidth + TileSpacing) * LastFocusSlot).toPx() }
         val scrollSpec = remember(firstPositionPx, lastPositionPx) { scrollOutsideOf(firstPositionPx, lastPositionPx) }
 
-        CompositionLocalProvider(LocalBringIntoViewSpec provides scrollSpec) {
-            LazyRow(
-                state = listState,
-                // Coming back down from the cog lands on the tile that was left, not the one nearest the cog
-                modifier = Modifier.focusRestorer(),
-                // Vertical padding keeps the focus outline clear
-                contentPadding = PaddingValues(horizontal = EdgePadding, vertical = TileGrowRoom),
-                horizontalArrangement = Arrangement.spacedBy(TileSpacing),
-            ) {
-                items(shown, key = { it.key }) { app ->
-                    val requester = focusRequesters.getOrPut(app.key) { FocusRequester() }
-                    val moving = app.key == movingKey
-                    AppTile(
-                        app = app,
-                        width = tileWidth,
-                        moving = moving,
-                        hidden = app.key in hiddenKeys,
-                        onClick = { context.launch(app) },
-                        onLongClick = {
-                            menuScroll = currentScroll()
-                            menuFor = app.key
-                        },
-                        modifier = Modifier
-                            .onFocusChanged {
-                                if (it.hasFocus) selectedKey = app.key else if (selectedKey == app.key) selectedKey = null
-                            }
-                            .focusRequester(requester)
-                            .then(
-                                if (app.key == firstFocus) {
-                                    Modifier.onGloballyPositioned {
-                                        if (runCatching { requester.requestFocus() }.isSuccess) {
-                                            firstFocus = null
-                                            pendingFocus = null
-                                        }
-                                    }
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .focusProperties {
-                                down = FocusRequester.Cancel
-                                if (app == shown.first()) left = FocusRequester.Cancel
-                                if (app == shown.last()) right = FocusRequester.Cancel
-                            }
-                            .onPreviewKeyEvent { event ->
-                                if (moving) return@onPreviewKeyEvent onMoveKey(event)
-                                if (overviewEntry == null || event.key != Key.DirectionUp || event.type != KeyEventType.KeyDown) {
-                                    return@onPreviewKeyEvent false
-                                }
-                                // Under the read-only column, normal focus search can skip straight to the top bar.
-                                val layout = listState.layoutInfo
-                                val tile = layout.visibleItemsInfo.firstOrNull { it.key == app.key } ?: return@onPreviewKeyEvent false
-                                val center = tile.offset - layout.viewportStartOffset + tile.size / 2
-                                center < layout.viewportSize.width / 3 && runCatching { overviewEntry.requestFocus() }.getOrDefault(false)
-                            },
-                    ) {
-                        if (menuFor == app.key) {
-                            ContextMenu(
-                                title = app.label,
-                                actions = menuActions(app),
-                                onDismiss = {
-                                    // Runs before the chosen action, which may ask to focus another tile
-                                    menuFor = null
-                                    pendingFocus = FocusRequest(app.key, menuScroll)
-                                },
-                            )
-                        }
+        val padding = PaddingValues(horizontal = EdgePadding, vertical = TileGrowRoom)
+        val cell: @Composable (Int) -> Unit = { index ->
+            val key = shown[index]
+            val app = installed[key]
+            val requester = focusRequesters.getOrPut(key) { FocusRequester() }
+            val moving = key == movingKey
+            val actionIndex = channels.filterNot { it == LiveChannelKey }.indexOf(key)
+            val longClick = {
+                menuScroll = currentScroll()
+                menuFor = key
+            }
+            val cellModifier = Modifier
+                .onFocusChanged {
+                    if (it.hasFocus) selectedKey = key else if (selectedKey == key) selectedKey = null
+                }
+                .focusRequester(requester)
+                .then(if (key == firstFocus) Modifier.onGloballyPositioned {
+                    if (runCatching { requester.requestFocus() }.getOrDefault(false)) {
+                        firstFocus = null
+                        pendingFocus = null
+                    }
+                } else Modifier)
+                .focusProperties {
+                    if (!mixed || index / VisibleTiles == shown.lastIndex / VisibleTiles) down = FocusRequester.Cancel
+                    if (index == 0 || mixed && index % VisibleTiles == 0) left = FocusRequester.Cancel
+                    if (index == shown.lastIndex || mixed && index % VisibleTiles == VisibleTiles - 1) right = FocusRequester.Cancel
+                    if (index < VisibleTiles && overviewEntry != null) up = overviewEntry
+                }
+                .onPreviewKeyEvent { moving && onMoveKey(it) }
+            Box(Modifier.width(tileWidth).aspectRatio(16f / 9f)) {
+                if (app != null) {
+                    AppTile(app, tileWidth, moving, key in hiddenKeys, { context.launch(app) }, longClick, cellModifier)
+                } else if (board != null) {
+                    if (key == LiveChannelKey) {
+                        NhkTile(cellModifier.fillMaxSize(), longClick)
+                    } else {
+                        val card = board.actions
+                        val i = actionIndex
+                        ActionButton(connection, card.ids[i], card.labels[i], false, cellModifier.fillMaxSize(),
+                            card.taps[i], "${card.key}:$i", tile = true, onLongClick = longClick,
+                            icon = card.icons[i], artwork = card.images[i])
                     }
                 }
+                if (moving) {
+                    if (app == null) Box(Modifier.fillMaxSize().zIndex(1f).border(4.dp, MoveHighlight, RoundedCornerShape(8.dp)))
+                    MoveArrow("‹", Alignment.CenterStart)
+                    MoveArrow("›", Alignment.CenterEnd)
+                }
+                if (menuFor == key) {
+                    ContextMenu(
+                        title = app?.label ?: if (key == LiveChannelKey) "NHK World" else board?.actions?.labels?.get(actionIndex),
+                        actions = menuActions(key),
+                        onDismiss = {
+                            menuFor = null
+                            pendingFocus = FocusRequest(key, menuScroll)
+                        },
+                    )
+                }
             }
+        }
+        if (mixed) {
+            val margin = with(LocalDensity.current) { TileGrowRoom.toPx() }
+            val gridScroll = remember(margin) {
+                object : BringIntoViewSpec {
+                    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) =
+                        MinimalScroll.calculateScrollDistance(offset - margin, size + 2 * margin, containerSize)
+                }
+            }
+            CompositionLocalProvider(LocalBringIntoViewSpec provides gridScroll) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(VisibleTiles), state = grid,
+                    modifier = Modifier.height(extraGridHeight(maxWidth) * 2 - TileSpacing + TileGrowRoom * 2).focusRestorer(),
+                    contentPadding = padding,
+                    horizontalArrangement = Arrangement.spacedBy(TileSpacing),
+                    verticalArrangement = Arrangement.spacedBy(TileSpacing),
+                ) { items(shown.size, key = { shown[it] }) { cell(it) } }
+            }
+        } else CompositionLocalProvider(LocalBringIntoViewSpec provides scrollSpec) {
+            LazyRow(
+                state = listState, modifier = Modifier.focusRestorer(), contentPadding = padding,
+                horizontalArrangement = Arrangement.spacedBy(TileSpacing),
+            ) { items(shown.size, key = { shown[it] }) { cell(it) } }
         }
     }
 }
@@ -417,7 +459,6 @@ private fun AppTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    overlay: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val image by produceState(initialValue = cachedTileImage(app), app.key) {
@@ -455,11 +496,6 @@ private fun AppTile(
             }
         }
         if (hidden) HiddenBadge()
-        if (moving) {
-            MoveArrow("‹", Alignment.CenterStart)
-            MoveArrow("›", Alignment.CenterEnd)
-        }
-        overlay()
     }
 }
 

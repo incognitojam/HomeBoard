@@ -1,4 +1,4 @@
-// Modified for HomeBoard One: compact hourly outlook and a forecast-based rain summary.
+// Modified for HomeBoard One: adaptive outlook and a forecast-based rain summary.
 package com.evofactory.homeboard
 
 import android.text.format.DateFormat
@@ -45,6 +45,20 @@ internal fun forecastHours(hourly: List<HaForecast>, now: ZonedDateTime): List<H
     val end = now.plusHours(HOURS_SHOWN.toLong())
     return hourly.filter { it.time != null && !it.time.isBefore(start) && !it.time.isAfter(end) }
         .sortedBy { it.time }.take(HOURS_SHOWN)
+}
+
+// Use local clock times so an overnight clock change doesn't shift tomorrow's outlook.
+internal fun outlookPeriods(hourly: List<HaForecast>, now: ZonedDateTime): List<HaForecast> {
+    val today = now.toLocalDate()
+    val tomorrow = today.plusDays(1)
+    val targets = listOf(8, 12, 15, 19, 23).map { today.atTime(it, 0) } +
+        listOf(8, 12, 16, 20).map { tomorrow.atTime(it, 0) }
+    val future = hourly.filter { it.time?.isAfter(now) == true }
+    return targets.filter { it.isAfter(now.toLocalDateTime()) }.mapNotNull { target ->
+        future.filter { it.time!!.toLocalDate() == target.toLocalDate() }
+            .minByOrNull { kotlin.math.abs(it.time!!.hour - target.hour) }
+            ?.takeIf { kotlin.math.abs(it.time!!.hour - target.hour) <= 1 }
+    }.take(4)
 }
 
 private val RainConditions = setOf("rainy", "pouring", "lightning-rainy")
@@ -95,15 +109,20 @@ fun WeatherReading(
             delay(60_000 - System.currentTimeMillis() % 60_000)
         }
     }
-    val today = daily?.firstOrNull { it.time?.toLocalDate() == now.toLocalDate() }
+    val periods = if (indoor != null) outlookPeriods(hourly.orEmpty(), now) else emptyList()
+    val tomorrow = now.toLocalDate().plusDays(1)
+    val useTomorrow = indoor != null && now.hour >= 15
+    val day = daily?.firstOrNull { useTomorrow && it.time?.toLocalDate() == tomorrow }
+        ?: daily?.firstOrNull { it.time?.toLocalDate() == now.toLocalDate() }
     val hours = forecastHours(hourly.orEmpty(), now)
     val format = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "ha")
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     val rain = minuteRain(rainEntity, now.toInstant())
-    val summary = rain?.summary ?: rainOutlook(hours, now, format, entity?.state) ?: today?.let {
-        dailyOutlook(it, entity?.attributes?.optString("precipitation_unit").orEmpty().ifEmpty { "mm" })
+    val summary = rain?.summary ?: rainOutlook(hours, now, format, entity?.state) ?: day?.let {
+        val detail = dailyOutlook(it, entity?.attributes?.optString("precipitation_unit").orEmpty().ifEmpty { "mm" })
+        if (it.time?.toLocalDate() == tomorrow && detail.isNotBlank()) "Tomorrow · $detail" else detail
     }
-    Column(verticalArrangement = Arrangement.spacedBy(if (indoor != null) 14.dp else 6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (indoor != null) 6.dp else 6.dp)) {
         val condition = weatherLabel(entity?.state) ?: entity?.name.orEmpty()
         val temperature = entity?.temperature?.let(::degrees) ?: "—"
         if (indoor == null) {
@@ -115,24 +134,45 @@ fun WeatherReading(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OverviewWeatherIcon(entity?.state, 48.dp)
                 Text(temperature, style = HomeHeading.copy(fontSize = 42.sp, lineHeight = 48.sp), maxLines = 1)
-                Column {
+                Column(Modifier.weight(1.2f)) {
                     Text(condition, style = HomeBody, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(summary.orEmpty(), style = OverviewDetail, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                Column(Modifier.weight(1f)) { indoor() }
             }
-            indoor()
         }
         if (rain != null) {
             RainChart(rain)
+        } else if (indoor != null && (periods.size >= 3 || hours.isNotEmpty())) {
+            val outlook = if (periods.size >= 3) periods else hours.take(4)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                outlook.groupBy { it.time!!.toLocalDate() }.forEach { (date, entries) ->
+                    Column(Modifier.weight(entries.size.toFloat()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(if (date == tomorrow) "Tomorrow" else "Today", style = HomeBody, color = OverviewAccent)
+                        Row {
+                            entries.forEach { forecast ->
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    val time = checkNotNull(forecast.time)
+                                    Text(if (time.isAfter(now)) time.format(format) else "Now", style = HomeBody, color = dim)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OverviewWeatherIcon(forecast.condition, 28.dp)
+                                        Text(forecast.temperature?.let(::degrees) ?: "—", style = HomeBody)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         } else if (hours.isNotEmpty()) {
             val labels = hours.map { hour ->
                 val time = checkNotNull(hour.time)
                 if (time.isAfter(now)) time.format(format) else "Now"
             }
-            val labelStyle = if (indoor == null) HomeBody else OverviewDetail
+            val labelStyle = HomeBody
             val measurer = rememberTextMeasurer()
             val labelWidth = labels.maxOf { measurer.measure(it, labelStyle).size.width }
-            val iconSize = if (indoor == null) 22.dp else 28.dp
+            val iconSize = 22.dp
             val slotWidth = with(LocalDensity.current) { maxOf(labelWidth, iconSize.roundToPx()) + 6.dp.roundToPx() }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val count = (constraints.maxWidth / slotWidth).coerceIn(1, hours.size)
@@ -140,10 +180,9 @@ fun WeatherReading(
                     repeat(count) { index ->
                         Column(
                             Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(if (indoor != null) 4.dp else 0.dp),
+                            verticalArrangement = Arrangement.Top,
                         ) {
-                            if (indoor != null) OverviewWeatherIcon(hours[index].condition, iconSize)
-                            else MdiIcon(weatherIcon(hours[index].condition), size = iconSize)
+                            MdiIcon(weatherIcon(hours[index].condition), size = iconSize)
                             Text(labels[index], style = labelStyle, maxLines = 1)
                         }
                     }
