@@ -1,3 +1,4 @@
+// Modified for HomeBoard One: hold OK on the network icon to open Developer options.
 package com.evofactory.homeboard
 
 import android.content.Context
@@ -271,6 +272,7 @@ fun NetworkButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(modifier.size(SettingsButtonSize)) {
         Surface(
             onClick = onClick,
+            onLongClick = { context.openSystemSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) },
             modifier = Modifier
                 .fillMaxSize()
                 .onFocusChanged { focused = it.isFocused }
