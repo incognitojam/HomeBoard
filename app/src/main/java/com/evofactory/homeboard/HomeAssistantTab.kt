@@ -1677,22 +1677,12 @@ private fun NhkTile(modifier: Modifier) {
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         border = ClickableSurfaceDefaults.border(focusedBorder = HomeFocusBorder, pressedBorder = HomeFocusBorder),
     ) {
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxWidth().background(Color.White), contentAlignment = Alignment.Center) {
-                val image = banner
-                if (image != null) {
-                    Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                } else {
-                    Text("NHK", style = HomeHeading, color = Color.Black)
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 20.dp).background(Color(0xFFBA1532)),
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MdiIcon("mdi:play", size = 16.dp, color = Color.White)
-                Text("LIVE", style = OverviewDetail, color = Color.White, maxLines = 1)
+        Box(Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
+            val image = banner
+            if (image != null) {
+                Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                Text("NHK", style = HomeHeading, color = Color.Black)
             }
         }
     }

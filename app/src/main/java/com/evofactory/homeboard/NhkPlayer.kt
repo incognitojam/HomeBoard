@@ -1,15 +1,21 @@
 package com.evofactory.homeboard
 
 import android.content.Intent
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -20,11 +26,14 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 
+@OptIn(UnstableApi::class)
 @Composable
 internal fun NhkPlayer(onClose: () -> Unit) {
     val activity = LocalActivity.current as ComponentActivity
@@ -93,14 +102,39 @@ internal fun NhkPlayer(onClose: () -> Unit) {
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            val focus = remember { FocusRequester() }
+            val view = remember {
+                PlayerView(activity).apply {
+                    setShowPreviousButton(false)
+                    setShowNextButton(false)
+                }
+            }
+            LaunchedEffect(Unit) { focus.requestFocus() }
             AndroidView(
-                factory = { context ->
-                    PlayerView(context).apply {
-                        useController = false
-                        isFocusable = false
+                factory = { view },
+                modifier = Modifier.fillMaxSize().focusRequester(focus).onPreviewKeyEvent {
+                    val key = it.nativeKeyEvent
+                    when (key.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                            val focused = view.findFocus()
+                            if (view.isControllerFullyVisible && focused != null && focused !== view &&
+                                focused.id != androidx.media3.ui.R.id.exo_play_pause
+                            ) {
+                                view.dispatchKeyEvent(key)
+                            } else if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) {
+                                retry = 0
+                                view.player?.let { Util.handlePlayPauseButtonAction(it) }
+                                view.showController()
+                            }
+                            true
+                        }
+                        KeyEvent.KEYCODE_BACK -> {
+                            if (key.action == KeyEvent.ACTION_UP && !key.isCanceled) onClose()
+                            true
+                        }
+                        else -> if (view.hasFocus()) false else view.dispatchKeyEvent(key)
                     }
-                },
-                modifier = Modifier.fillMaxSize(),
+                }.focusable(),
                 onRelease = { it.player = null },
                 update = {
                     it.player = player

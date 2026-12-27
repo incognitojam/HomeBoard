@@ -93,7 +93,7 @@ internal fun Overview(
                 val id = board.weather
                 WeatherReading(connection.entities[id], connection.hourly[id], connection.daily[id], board.rainEntity?.let { connection.entities[it] }) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MdiIcon(board.indoor.first().symbol(connection), size = 26.dp, color = OverviewAccent)
+                        MdiIcon(board.indoor.first().symbol(connection), size = 26.dp, color = MaterialTheme.colorScheme.onSurface)
                         Text(board.indoor.joinToString(" · ") { it.value(connection) }, style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
