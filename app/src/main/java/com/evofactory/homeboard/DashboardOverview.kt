@@ -23,6 +23,13 @@ internal val OverviewColors = AppColorScheme.copy(
 internal val OverviewAccent = Color(0xFF9FCEFF)
 internal val OverviewDetail = HomeBody.copy(fontSize = 14.sp, lineHeight = 18.sp)
 
+internal fun summaryIconColor(entity: HaEntity?): Color {
+    val neutral = OverviewColors.onSurface
+    if (entity == null || entity.state in setOf("unknown", "unavailable", "")) return neutral
+    val color = entity.attributes.optString("homeboard_icon_color")
+    return if (color.length == 7 && color.startsWith('#')) haColor(color) ?: neutral else neutral
+}
+
 internal class Reading(val id: String, val name: String?, val icon: String?) {
     fun value(connection: HaConnection) = connection.entities[id]?.reading ?: "—"
     fun symbol(connection: HaConnection) = icon ?: connection.entities[id]?.icon.orEmpty()
@@ -99,7 +106,7 @@ internal fun Overview(
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.15f)))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MdiIcon(board.summary.symbol(connection), size = 26.dp, color = OverviewAccent)
+                    MdiIcon(board.summary.symbol(connection), size = 26.dp, color = summaryIconColor(connection.entities[board.summary.id]))
                     Text(board.summary.value(connection), style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 val costs = board.costs.map { it.value(connection) }
