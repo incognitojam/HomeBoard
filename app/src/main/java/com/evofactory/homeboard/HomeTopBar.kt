@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
@@ -80,7 +81,7 @@ fun HomeTopBar(
             actions()
         }
         settings()
-        Text(timeFormat.format(now), style = HomeHeading, maxLines = 1)
+        Text(timeFormat.format(now), style = HomeHeading.copy(fontSize = 32.sp, lineHeight = 36.sp), maxLines = 1)
     }
 }
 
