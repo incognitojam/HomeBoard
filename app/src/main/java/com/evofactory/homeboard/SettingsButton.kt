@@ -1,3 +1,4 @@
+// Modified for HomeBoard One: move network diagnostics into the settings menu.
 package com.evofactory.homeboard
 
 import android.content.ActivityNotFoundException
@@ -39,6 +40,7 @@ fun SettingsButton(
     onOpenHomeAssistant: () -> Unit,
     onOpenFrigate: () -> Unit,
     onOpenLauncherSettings: () -> Unit,
+    onOpenNetworkDiagnostics: () -> Unit,
     showDebugInfo: Boolean,
     onShowDebugInfoChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -66,6 +68,7 @@ fun SettingsButton(
                         context.openSystemSettings()
                     },
                     MenuAction("HomeBoard settings", onOpenLauncherSettings),
+                    MenuAction("Network diagnostics", onOpenNetworkDiagnostics),
                     MenuAction("Cameras", onOpenCameras),
                     MenuAction("Home Assistant", onOpenHomeAssistant),
                     MenuAction("Frigate", onOpenFrigate),

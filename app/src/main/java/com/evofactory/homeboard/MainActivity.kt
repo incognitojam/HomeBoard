@@ -176,10 +176,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
                                 if (haServer.isSet) HaActionButtons(haConnection, actions)
-                                NetworkButton(
-                                    onClick = { networkStatusOpen = true },
-                                    modifier = Modifier.focusRequester(networkFocus),
-                                )
+                                NetworkButton(Modifier.focusRequester(networkFocus))
                             },
                         ) {
                             SettingsButton(
@@ -190,6 +187,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenHomeAssistant = { haDialogOpen = true },
                                 onOpenFrigate = { frigateOpen = true },
                                 onOpenLauncherSettings = { launcherSettingsOpen = true },
+                                onOpenNetworkDiagnostics = { networkStatusOpen = true },
                                 showDebugInfo = DebugOverlay.shown,
                                 onShowDebugInfoChange = {
                                     DebugOverlay.shown = it

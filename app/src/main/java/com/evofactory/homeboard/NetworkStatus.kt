@@ -1,4 +1,4 @@
-// Modified for HomeBoard One: hold OK on the network icon to open Developer options.
+// Modified for HomeBoard One: open Wi-Fi settings or Developer options from the network icon.
 package com.evofactory.homeboard
 
 import android.content.Context
@@ -204,7 +204,7 @@ private fun subnetMask(prefixLength: Int): String {
  * No internet doesn't count. Follows changes live, also in the background, where it logs them.
  */
 @Composable
-fun NetworkButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun NetworkButton(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var status by remember { mutableStateOf(context.readNetworkStatus()) }
     var focused by remember { mutableStateOf(false) }
@@ -271,7 +271,7 @@ fun NetworkButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Box(modifier.size(SettingsButtonSize)) {
         Surface(
-            onClick = onClick,
+            onClick = { context.openSystemSettings(Settings.ACTION_WIFI_SETTINGS) },
             onLongClick = { context.openSystemSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) },
             modifier = Modifier
                 .fillMaxSize()
