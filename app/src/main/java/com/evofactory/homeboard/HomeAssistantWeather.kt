@@ -122,7 +122,7 @@ fun WeatherReading(
         val detail = dailyOutlook(it, entity?.attributes?.optString("precipitation_unit").orEmpty().ifEmpty { "mm" })
         if (it.time?.toLocalDate() == tomorrow && detail.isNotBlank()) "Tomorrow · $detail" else detail
     }
-    Column(verticalArrangement = Arrangement.spacedBy(if (indoor != null) 6.dp else 6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (indoor != null) 12.dp else 6.dp)) {
         val condition = weatherLabel(entity?.state) ?: entity?.name.orEmpty()
         val temperature = entity?.temperature?.let(::degrees) ?: "—"
         if (indoor == null) {
@@ -134,11 +134,10 @@ fun WeatherReading(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OverviewWeatherIcon(entity?.state, 48.dp)
                 Text(temperature, style = HomeHeading.copy(fontSize = 42.sp, lineHeight = 48.sp), maxLines = 1)
-                Column(Modifier.weight(1.2f)) {
+                Column(Modifier.weight(1f)) {
                     Text(condition, style = HomeBody, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(summary.orEmpty(), style = OverviewDetail, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Column(Modifier.weight(1f)) { indoor() }
             }
         }
         if (rain != null) {
@@ -154,9 +153,9 @@ fun WeatherReading(
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     val time = checkNotNull(forecast.time)
                                     Text(if (time.isAfter(now)) time.format(format) else "Now", style = HomeBody, color = dim)
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                         OverviewWeatherIcon(forecast.condition, 28.dp)
-                                        Text(forecast.temperature?.let(::degrees) ?: "—", style = HomeBody)
+                                        Text(forecast.temperature?.let(::degrees) ?: "—", style = HomeBody, maxLines = 1)
                                     }
                                 }
                             }
@@ -189,6 +188,7 @@ fun WeatherReading(
                 }
             }
         }
+        indoor?.invoke()
     }
 }
 

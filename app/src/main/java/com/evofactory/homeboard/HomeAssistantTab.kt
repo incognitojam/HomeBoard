@@ -364,7 +364,7 @@ internal fun HaAssistantTab(
         val view = views.getOrNull(viewIndex)
         val overview = remember(view) { view?.overview() }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            if (overview != null && maxWidth - inset * 2 >= 800.dp && maxHeight >= 228.dp + (if (gridShown) 0.dp else extraGridHeight(maxWidth))) {
+            if (overview != null && maxWidth - inset * 2 >= 800.dp && maxHeight >= 228.dp + (if (gridShown) EdgePadding - TileGrowRoom else extraGridHeight(maxWidth))) {
                 DisposableEffect(overview) {
                     onOverviewChange(overview)
                     onDispose { onOverviewChange(null) }

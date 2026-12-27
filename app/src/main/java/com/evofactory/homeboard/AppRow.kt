@@ -348,6 +348,8 @@ internal fun AppRow(
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val tileWidth = tileWidth(maxWidth)
+        // Round once per row. Rounding the combined height can expose a pixel of the next row.
+        val tileHeight = with(LocalDensity.current) { (tileWidth * 9f / 16f).roundToPx().toDp() }
         // Only scrolls when the selection leaves its slots; at either end of the row the list can't
         // scroll further, so the selection moves towards the edge instead
         val firstPositionPx = with(LocalDensity.current) { (EdgePadding + (tileWidth + TileSpacing) * FocusSlot).toPx() }
@@ -382,10 +384,26 @@ internal fun AppRow(
                     if (index == shown.lastIndex || mixed && index % VisibleTiles == VisibleTiles - 1) right = FocusRequester.Cancel
                     if (index < VisibleTiles && overviewEntry != null) up = overviewEntry
                 }
-                .onPreviewKeyEvent { moving && onMoveKey(it) }
-            Box(Modifier.width(tileWidth).aspectRatio(16f / 9f)) {
+                .onPreviewKeyEvent { event ->
+                    if (moving) return@onPreviewKeyEvent onMoveKey(event)
+                    if (!mixed || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    // When the next row is not composed, TV focus search can pick the opposite
+                    // end of the row. Scroll it into view and explicitly select the same column.
+                    val target = when (event.key) {
+                        Key.DirectionUp -> index - VisibleTiles
+                        Key.DirectionDown -> (index + VisibleTiles).coerceAtMost(shown.lastIndex)
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    if (target < 0 || grid.layoutInfo.visibleItemsInfo.any { it.index == target }) {
+                        return@onPreviewKeyEvent false
+                    }
+                    val first = if (target < index) target / VisibleTiles * VisibleTiles else index / VisibleTiles * VisibleTiles
+                    pendingFocus = FocusRequest(shown[target], ScrollPosition(first, 0))
+                    true
+                }
+            Box(Modifier.size(tileWidth, tileHeight)) {
                 if (app != null) {
-                    AppTile(app, tileWidth, moving, key in hiddenKeys, { context.launch(app) }, longClick, cellModifier)
+                    AppTile(app, moving, key in hiddenKeys, { context.launch(app) }, longClick, cellModifier)
                 } else if (board != null) {
                     if (key == LiveChannelKey) {
                         NhkTile(cellModifier.fillMaxSize(), longClick)
@@ -415,18 +433,12 @@ internal fun AppRow(
             }
         }
         if (mixed) {
-            val margin = with(LocalDensity.current) { TileGrowRoom.toPx() }
-            val gridScroll = remember(margin) {
-                object : BringIntoViewSpec {
-                    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) =
-                        MinimalScroll.calculateScrollDistance(offset - margin, size + 2 * margin, containerSize)
-                }
-            }
-            CompositionLocalProvider(LocalBringIntoViewSpec provides gridScroll) {
+            CompositionLocalProvider(LocalBringIntoViewSpec provides MinimalScroll) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(VisibleTiles), state = grid,
-                    modifier = Modifier.height(extraGridHeight(maxWidth) * 2 - TileSpacing + TileGrowRoom * 2).focusRestorer(),
-                    contentPadding = padding,
+                    modifier = Modifier.padding(vertical = TileGrowRoom)
+                        .height(tileHeight * 2 + TileSpacing).focusRestorer(),
+                    contentPadding = PaddingValues(horizontal = EdgePadding),
                     horizontalArrangement = Arrangement.spacedBy(TileSpacing),
                     verticalArrangement = Arrangement.spacedBy(TileSpacing),
                 ) { items(shown.size, key = { shown[it] }) { cell(it) } }
@@ -453,7 +465,6 @@ fun showHiddenAction(showHidden: Boolean, hiddenCount: Int, onClick: () -> Unit)
 @Composable
 private fun AppTile(
     app: InstalledApp,
-    width: Dp,
     moving: Boolean,
     hidden: Boolean,
     onClick: () -> Unit,
@@ -465,7 +476,7 @@ private fun AppTile(
         if (value == null) value = withContext(Dispatchers.IO) { loadTileImage(context, app) }
     }
 
-    Box(modifier = modifier.width(width).aspectRatio(16f / 9f)) {
+    Box(modifier = modifier.fillMaxSize()) {
         Card(
             onClick = onClick,
             onLongClick = onLongClick,

@@ -139,9 +139,12 @@ class DashboardOverviewTest {
         cards.put(JSONObject(cards.getJSONObject(2).toString()).put("entity", "sensor.extra"))
         val board = parseDashboard(config)!!
         val source = board.views.single()
-        assertEquals(5, source.overview()!!.notices.size)
+        val full = source.overview()!!
+        assertEquals(listOf(2, 3), full.noticeRows.map { it.size })
+        assertEquals(full.notices, full.noticeRows.flatten())
         val quiet = board.visible(emptyMap()).views.single().overview()!!
         assertTrue(quiet.notices.isEmpty())
+        assertTrue(quiet.noticeRows.isEmpty())
         assertEquals("demo_5", quiet.actions.taps[4]?.service)
     }
 

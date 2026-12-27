@@ -215,7 +215,7 @@ class MainActivity : ComponentActivity() {
                             gridShown = combined,
                             modifier = Modifier.weight(1f).fillMaxWidth().padding(top = EdgePadding),
                         )
-                        Spacer(Modifier.height(EdgePadding - TileGrowRoom))
+                        if (!combined) Spacer(Modifier.height(EdgePadding - TileGrowRoom))
                         AppRowSpace {
                             if (visible != null && hiddenApps != null) AppRow(
                                 apps = visible,
