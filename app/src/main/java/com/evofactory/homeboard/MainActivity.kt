@@ -304,6 +304,7 @@ class MainActivity : ComponentActivity() {
                                 prefs.haDisplay = display
                                 haDeviceNameChosen = deviceName
                                 prefs.haDeviceName = deviceName
+                                HaPopupService.sync(this@MainActivity)
                             },
                             onLogOut = ::logOutOfHa,
                             onDiscardLogin = ::revokeHaLogin,
@@ -414,6 +415,7 @@ class MainActivity : ComponentActivity() {
         haServer = HaServer(haServer.url)
         prefs.haToken = ""
         prefs.haRefreshToken = ""
+        HaPopupService.sync(this)
     }
 
     private fun revokeHaLogin(server: HaServer) {
@@ -463,6 +465,7 @@ class MainActivity : ComponentActivity() {
             prefs.haToken = server.token
             prefs.haRefreshToken = server.refreshToken
             prefs.haUsername = file.username
+            HaPopupService.sync(this)
         }
         // Files from earlier versions: the sensors, then the actions, the first ones in the top bar
         val fileActions = file.actions.map { it.id }
@@ -521,6 +524,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         inFront = true
+        HaPopupService.sync(this)
         // The home override may have switched itself off meanwhile
         updateReplaceHome()
         window.decorView.postDelayed(confirmStarted, 2_000)

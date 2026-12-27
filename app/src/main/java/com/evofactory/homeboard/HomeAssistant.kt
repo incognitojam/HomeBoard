@@ -60,7 +60,14 @@ class HaException(
     val code: String? = null,
 ) : Exception(message, cause) {
     init {
-        AppLog.w("HomeAssistant", message, cause)
+        // Errors from the always-on push socket may contain the server URL or a webhook.
+        val reason = when {
+            tokenRejected -> "Login rejected"
+            cause != null -> "Connection failed (${cause.javaClass.simpleName})"
+            message == NO_ANSWER -> NO_ANSWER
+            else -> "Connection or command failed"
+        }
+        AppLog.w("HomeAssistant", reason)
     }
 }
 

@@ -1,3 +1,4 @@
+// Modified for HomeBoard One: share local push with the popup service and keep message contents out of logs.
 package com.evofactory.homeboard
 
 import android.content.Context
@@ -17,6 +18,11 @@ import java.text.Normalizer
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -31,6 +37,8 @@ import org.json.JSONObject
 // the automation's action fails.
 
 private const val TAG = "HaPush"
+// Serialize handover between the launcher and the service, including the first registration.
+private val pushSetup = Mutex()
 private const val REGISTRATIONS = "/api/mobile_app/registrations"
 
 /**
@@ -64,10 +72,19 @@ fun haPushTarget(prefs: LauncherPrefs, serverUrl: String): String? =
         null
     }
 
+class HaPushStatus {
+    var pushTarget by mutableStateOf<String?>(null)
+        internal set
+    var pushError by mutableStateOf<String?>(null)
+        internal set
+    var pushConnected by mutableStateOf(false)
+        internal set
+}
+
 /** Registering, renaming or listening failed; logged when created */
 private class HaPushException(message: String, cause: Throwable? = null) : Exception(message, cause) {
     init {
-        AppLog.w(TAG, message, cause)
+        AppLog.w(TAG, "Push registration failed")
     }
 }
 
@@ -75,27 +92,33 @@ private class HaPushException(message: String, cause: Throwable? = null) : Excep
  * Opens this TV's notification channel, after the connection's other subscriptions: registers the
  * TV with the Mobile App integration first if it isn't yet, and renames it there when [name]
  * changed. Never registers twice for the same Home Assistant: Home Assistant would give a second
- * webhook tied to nothing. Publishes [HaConnection.pushTarget], [HaConnection.pushError] and
- * [HaConnection.pushConnected]. Doesn't throw: the rest of the connection carries on whatever happens.
+ * webhook tied to nothing. Publishes [HaPushStatus.pushTarget], [HaPushStatus.pushError] and
+ * [HaPushStatus.pushConnected]. Doesn't throw: the rest of the connection carries on whatever happens.
  */
-internal suspend fun HaSession.setUpPush(connection: HaConnection, prefs: LauncherPrefs, context: Context, name: String) {
+internal suspend fun HaSession.setUpPush(
+    connection: HaPushStatus,
+    prefs: LauncherPrefs,
+    context: Context,
+    name: String,
+    popups: HaPopups? = null,
+): Unit = pushSetup.withLock {
     connection.pushError = null
     connection.pushConnected = false
     var webhookId = prefs.haPushWebhookId.takeIf { it.isNotEmpty() && prefs.haPushServer == baseUrl }
     if (webhookId != null) {
         try {
-            openPushChannel(webhookId, context)
+            openPushChannel(webhookId, context, popups)
         } catch (e: HaException) {
             when (e.code) {
                 // Its entry was deleted in Home Assistant, or another user logged in
                 "not_found", "unauthorized" -> {
-                    AppLog.w(TAG, "Home Assistant no longer takes this TV's registration (${e.code}: ${e.message}): registering again")
+                    AppLog.w(TAG, "Home Assistant no longer takes this TV's registration (${e.code}): registering again")
                     prefs.forgetHaPush()
                     webhookId = null
                 }
                 else -> {
                     connection.pushError = "Couldn't open this TV's notification channel in Home Assistant: ${e.message}"
-                    AppLog.w(TAG, connection.pushError!!)
+                    AppLog.w(TAG, "Could not open push channel")
                     return
                 }
             }
@@ -105,7 +128,6 @@ internal suspend fun HaSession.setUpPush(connection: HaConnection, prefs: Launch
         try {
             when (val code = updateRegistration(webhookId, name)) {
                 in 200..299 -> {
-                    AppLog.i(TAG, "Renamed \"${prefs.haPushName}\" to \"$name\": ${haNotifyAction(name)}")
                     prefs.haPushName = name
                 }
                 // Its entry was deleted in Home Assistant since the channel opened
@@ -114,29 +136,33 @@ internal suspend fun HaSession.setUpPush(connection: HaConnection, prefs: Launch
                     prefs.forgetHaPush()
                     webhookId = null
                 }
-                else -> connection.pushError = renameFailed(prefs.haPushName, "HTTP $code").also { AppLog.w(TAG, it) }
+                else -> connection.pushError = renameFailed(prefs.haPushName, "HTTP $code").also { AppLog.w(TAG, "Rename failed") }
             }
         } catch (e: IOException) {
-            connection.pushError = renameFailed(prefs.haPushName, e.message ?: e.javaClass.simpleName).also { AppLog.w(TAG, it, e) }
+            connection.pushError = renameFailed(prefs.haPushName, e.message ?: e.javaClass.simpleName).also { AppLog.w(TAG, "Rename failed") }
         }
     }
     if (webhookId == null) {
         try {
-            webhookId = register(name)
+            // Once the request is sent, keep the webhook even if the activity stops.
+            webhookId = withContext(NonCancellable) {
+                register(name).also {
+                    prefs.haPushWebhookId = it
+                    prefs.haPushServer = baseUrl
+                    prefs.haPushName = name
+                }
+            }
         } catch (e: HaPushException) {
             connection.pushError = e.message
             return
         }
-        prefs.haPushWebhookId = webhookId
-        prefs.haPushServer = baseUrl
-        prefs.haPushName = name
-        AppLog.i(TAG, "Registered as \"$name\": ${haNotifyAction(name)}")
+        currentCoroutineContext().ensureActive()
         connection.pushTarget = haNotifyAction(name)
         try {
-            openPushChannel(webhookId, context)
+            openPushChannel(webhookId, context, popups)
         } catch (e: HaException) {
             connection.pushError = "Registered with Home Assistant, but couldn't open the notification channel: ${e.message}"
-            AppLog.w(TAG, connection.pushError!!)
+            AppLog.w(TAG, "Could not open push channel")
             return
         }
     }
@@ -147,10 +173,10 @@ internal suspend fun HaSession.setUpPush(connection: HaConnection, prefs: Launch
 private fun renameFailed(oldName: String, why: String) =
     "Home Assistant didn't take the new device name ($why): automations still send with ${haNotifyAction(oldName)}"
 
-private suspend fun HaSession.openPushChannel(webhookId: String, context: Context) {
+private suspend fun HaSession.openPushChannel(webhookId: String, context: Context, popups: HaPopups?) {
     val appContext = context.applicationContext
     subscribe("mobile_app/push_notification_channel", { put("webhook_id", webhookId) }) { event ->
-        HaPushInbox.receive(appContext, event)
+        HaPushInbox.receive(appContext, event, popups)
     }
     AppLog.i(TAG, "Channel open")
 }
@@ -190,7 +216,7 @@ private suspend fun HaSession.register(name: String): String {
         ""
     }
     return webhookId.ifEmpty {
-        throw HaPushException("Home Assistant's answer to registering this TV (HTTP $code) had no webhook_id: ${text.take(200)}")
+        throw HaPushException("Home Assistant's answer to registering this TV (HTTP $code) had no webhook_id")
     }
 }
 
@@ -309,7 +335,7 @@ object HaPushInbox {
     }
 
     /** One event of the notification channel: {"message", "title"?, "data"?} */
-    fun receive(context: Context, event: JSONObject) {
+    internal fun receive(context: Context, event: JSONObject, popups: HaPopups?) {
         load(context)
         val message = event.optString("message")
         val tag = event.optJSONObject("data")?.text("tag")
@@ -319,20 +345,24 @@ object HaPushInbox {
                     AppLog.w(TAG, "clear_notification without a tag: nothing to clear")
                     return
                 }
-                AppLog.i(TAG, "Clear: tag $tag")
+                popups?.clear(tag)
                 save(context, messages.filter { it.tag != tag })
             }
+            message.isBlank() -> return
             message in CompanionCommands || message.startsWith("command_") ->
-                AppLog.i(TAG, "Ignored companion app command: $message")
+                AppLog.i(TAG, "Ignored companion app command")
             else -> {
                 val title = event.text("title")
                 val levelKey = event.optJSONObject("data")?.optJSONObject("push")?.text("interruption-level")
                 val level = HaAlertLevel.of(levelKey)
-                if (levelKey != null && level == HaAlertLevel.Unknown) AppLog.w(TAG, "Unknown interruption-level \"$levelKey\": shown as unknown")
-                AppLog.i(TAG, "Notification: ${title ?: "(no title)"}${tag?.let { " · tag $it" } ?: ""} · ${level.name}")
                 val item = HaPushMessage(UUID.randomUUID().toString(), title, message, System.currentTimeMillis(), tag, level)
                 save(context, (listOf(item) + messages.filter { tag == null || it.tag != tag }).take(KEPT))
-                if (level.chimes) NotificationSound.play(context)
+                if (level == HaAlertLevel.Passive) {
+                    if (tag != null) popups?.clear(tag)
+                } else {
+                    popups?.offer(item, event.optJSONObject("data")?.text("notification_icon"))
+                }
+                if (level.chimes && (popups == null || MainActivity.inFront)) NotificationSound.play(context)
             }
         }
     }
@@ -349,12 +379,10 @@ object HaPushInbox {
     fun toggleLeaving(context: Context, message: HaPushMessage) {
         val id = message.id
         if (leaving.remove(id) != null) {
-            AppLog.i(TAG, "Kept: ${message.title ?: "(no title)"}")
             return
         }
         val deadline = System.currentTimeMillis() + LEAVE_DELAY_MS
         leaving[id] = deadline
-        AppLog.i(TAG, "Deleting in ${LEAVE_DELAY_MS / 1000} s: ${message.title ?: "(no title)"}")
         val app = context.applicationContext
         main.postDelayed({ if (leaving[id] == deadline) delete(app, id) }, LEAVE_DELAY_MS)
     }
@@ -362,7 +390,6 @@ object HaPushInbox {
     fun delete(context: Context, id: String) {
         load(context)
         leaving.remove(id)
-        AppLog.i(TAG, "Deleted: $id")
         save(context, messages.filter { it.id != id })
     }
 

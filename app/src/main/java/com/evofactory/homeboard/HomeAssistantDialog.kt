@@ -1,6 +1,11 @@
 // Modified for HomeBoard One: offer one dashboard picker.
 package com.evofactory.homeboard
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,6 +47,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.FilterChip
@@ -429,7 +435,7 @@ fun HomeAssistantDialog(
                         listOf(info.key) + if (info.key == dashboard) board?.views.orEmpty().map { VIEW_ROW + it.key } else emptyList()
                     } + SECTION_COLUMNS,
                 )
-                HaTab.Device -> deviceFocus.currentOrNull(listOf(DEVICE_NAME))
+                HaTab.Device -> deviceFocus.currentOrNull(listOf(DEVICE_NAME, POPUP_SETTINGS))
             }
         },
         searchFocus = {
@@ -526,6 +532,7 @@ fun HomeAssistantDialog(
                 pushError = pushError.takeIf { server.url == pushServer },
                 onDone = { saveButton.requestFocus() },
                 fieldModifier = deviceFocus.row(DEVICE_NAME).ringToTop(),
+                popupModifier = deviceFocus.row(POPUP_SETTINGS).ringToTop(),
             )
         }
         // On the first tab, on what's chosen
@@ -668,8 +675,9 @@ private fun LazyListScope.entitySection(
     }
 }
 
-// Device tab: its one field
+// Device tab
 private const val DEVICE_NAME = "device name"
+private const val POPUP_SETTINGS = "popup settings"
 
 /**
  * The Device tab: the TV's name in Home Assistant, which names the action automations send its
@@ -683,6 +691,7 @@ private fun DeviceName(
     pushError: String?,
     onDone: () -> Unit,
     fieldModifier: Modifier,
+    popupModifier: Modifier,
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -714,6 +723,24 @@ private fun DeviceName(
         color = if (pushError != null) ErrorColor else LocalContentColor.current.copy(alpha = 0.7f),
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
     )
+    var allowed by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    LifecycleResumeEffect(Unit) {
+        allowed = Settings.canDrawOverlays(context)
+        onPauseOrDispose { }
+    }
+    ChoiceRow(
+        title = "Popups over apps",
+        detail = "Open Android settings to allow HomeBoard One to show messages for this TV while watching.",
+        checked = allowed,
+        modifier = popupModifier,
+    ) {
+        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "Open Settings → Apps → Special app access → Display over other apps", Toast.LENGTH_LONG).show()
+        }
+    }
 }
 
 // Dashboard tab: the row for the sensors and actions chosen in the other tabs

@@ -4,6 +4,24 @@ A launcher for Android TV and Google TV that puts your apps, cameras, alerts and
 
 Website: https://www.evofactory.com/homeboard/
 
+## HomeBoard One modification for TV popups
+
+Open **Settings → Home Assistant → Device → Popups over apps** and allow HomeBoard One to display over other apps. This keeps a local push connection open while you watch. Revoke the same permission to stop it. Anyone watching can see the message.
+
+Use the notify action shown on the Device tab in place of the example below.
+
+```yaml
+action: notify.mobile_app_example_tv
+data:
+  title: Timer
+  message: Two minutes remaining
+  data:
+    notification_icon: mdi:timer-outline
+    tag: example_timer
+```
+
+Popups last six seconds and are silent over other apps. Reuse the tag to update a message or send `message: clear_notification` with the same tag to clear it. Passive messages and Home Assistant's general persistent notifications don't pop up. Delivery requires a live connection.
+
 ## Features
 
 - **Cameras:** RTSP cameras in H.264 or H.265, with an optional substream for the grid. It plays as many live as your TV can decode, and shows the rest as their last picture.

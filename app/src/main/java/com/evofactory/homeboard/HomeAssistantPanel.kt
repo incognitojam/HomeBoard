@@ -111,12 +111,10 @@ class HaConnection {
 
     // This TV's own notifications (see [setUpPush]): the action automations send them with, once
     // registered (also while offline), why they can't come, and whether their channel is open
-    var pushTarget by mutableStateOf<String?>(null)
-        internal set
-    var pushError by mutableStateOf<String?>(null)
-        internal set
-    var pushConnected by mutableStateOf(false)
-        internal set
+    internal val localPush = HaPushStatus()
+    private val push get() = HaPopupService.status ?: localPush
+    val pushTarget get() = push.pushTarget
+    val pushError get() = push.pushError
 
     // Weather forecasts by entity id
     val hourly = mutableStateMapOf<String, List<HaForecast>>()
@@ -235,14 +233,17 @@ class HaConnection {
  */
 @Composable
 fun rememberHaConnection(server: HaServer, entityIds: List<String>, dashboards: List<String>, deviceName: String): HaConnection {
+    // Only one socket can own the TV's local push channel. The dashboard still
+    // follows the activity lifecycle when the popup service owns that channel.
+    val background = HaPopupService.status
     val connection = remember(server) { HaConnection() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val context = LocalContext.current
 
-    LaunchedEffect(server, entityIds, dashboards, deviceName) {
+    LaunchedEffect(connection, entityIds, dashboards, deviceName, background) {
         connection.keepDashboards(dashboards)
         val prefs = LauncherPrefs(context)
-        connection.pushTarget = haPushTarget(prefs, server.url)
+        if (background == null) connection.localPush.pushTarget = haPushTarget(prefs, server.url)
         if (!server.isSet) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (connection.status == HaStatus.TokenRejected) return@repeatOnLifecycle
@@ -264,7 +265,9 @@ fun rememberHaConnection(server: HaServer, entityIds: List<String>, dashboards: 
                             followForecast(id, "daily") { connection.daily[id] = it }
                         }
                         followNotifications(connection.notifications) { NotificationSound.play(context) }
-                        setUpPush(connection, prefs, context, haDeviceName(context, deviceName))
+                        if (background == null && HaPopupService.status == null) {
+                            setUpPush(connection.localPush, prefs, context, haDeviceName(context, deviceName))
+                        }
                         connection.session = this
                         connection.status = HaStatus.Connected
                         connection.connectedAt = System.currentTimeMillis()
@@ -276,11 +279,11 @@ fun rememberHaConnection(server: HaServer, entityIds: List<String>, dashboards: 
                         } finally {
                             connection.session = null
                             connection.connectedAt = null
-                            connection.pushConnected = false
+                            if (background == null) connection.localPush.pushConnected = false
                         }
                     }
                 } catch (e: HaException) {
-                    connection.pushConnected = false
+                    if (background == null) connection.localPush.pushConnected = false
                     connection.problem = e.message
                     connection.failedConnections++
                     if (e.tokenRejected) {

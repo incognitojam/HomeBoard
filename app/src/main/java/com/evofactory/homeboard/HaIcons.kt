@@ -1,3 +1,4 @@
+// Modified for HomeBoard One: share the icon map with notification popups.
 package com.evofactory.homeboard
 
 import android.content.Context
@@ -28,7 +29,7 @@ private val MdiFont = FontFamily(Font(R.font.mdi))
 @Volatile
 private var mdiCharacters: Map<String, Int>? = null
 
-private suspend fun loadMdiCharacters(context: Context): Map<String, Int> = mdiCharacters ?: withContext(Dispatchers.IO) {
+internal suspend fun loadMdiCharacters(context: Context): Map<String, Int> = mdiCharacters ?: withContext(Dispatchers.IO) {
     context.assets.open("mdi_icons.txt").bufferedReader().useLines { lines ->
         lines.associate { line -> line.substringBefore(' ') to line.substringAfter(' ').toInt(16) }
     }
