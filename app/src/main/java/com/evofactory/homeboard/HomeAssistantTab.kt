@@ -65,6 +65,8 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -1561,12 +1563,12 @@ private fun ActionButton(
             Column(
                 Modifier.fillMaxSize().padding(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 6.dp, Alignment.CenterVertically),
             ) {
-                MdiIcon(symbol, fallback = domainIcon, color = LocalContentColor.current, size = if (compact) 30.dp else 40.dp)
+                MdiIcon(symbol, fallback = domainIcon, color = LocalContentColor.current, size = if (compact) (24 / LocalDensity.current.fontScale.coerceAtLeast(1f)).dp else 40.dp)
                 Text(
                     if (connection.runningAction == actionKey) "Running…" else label,
-                    style = HomeBody, textAlign = TextAlign.Center, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
+                    style = if (compact) OverviewDetail else HomeBody, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
             return@Surface
@@ -1599,7 +1601,6 @@ internal fun OverviewControls(
     live: LiveMode? = null, onLive: () -> Unit = {},
 ) {
     val grid = gridEntry != null
-    val liveFocus = remember { FocusRequester() }
     val columns = if (grid) 2 else 1
     val rows = if (grid) 2 else card.ids.count(::isHaToggle)
     val extraAction = grid && card.ids.getOrNull(4)?.let(::isHaAction) == true
@@ -1608,25 +1609,7 @@ internal fun OverviewControls(
             .padding(horizontal = CardSidePadding, vertical = CardVertical),
         verticalArrangement = Arrangement.spacedBy(if (grid) 8.dp else 4.dp),
     ) {
-        if (live == null) {
-            card.heading?.let { CardHeading(it) }
-        } else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                card.heading?.let { CardHeading(it, Modifier.weight(1f)) }
-                Surface(
-                    onClick = onLive,
-                    modifier = Modifier.focusRequester(liveFocus).focusProperties { this.up = up },
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-                    border = ClickableSurfaceDefaults.border(focusedBorder = HomeFocusBorder),
-                ) {
-                    Row(Modifier.height(CardRow).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        MdiIcon(if (live == LiveMode.Closed) "mdi:play" else "mdi:fullscreen")
-                        Text(if (live == LiveMode.Closed) "NHK Live" else "Full screen", style = HomeBody)
-                    }
-                }
-            }
-        }
+        if (live == null) card.heading?.let { CardHeading(it) }
         repeat(rows) { row ->
             Row(
                 Modifier.weight(1f).fillMaxWidth(),
@@ -1637,12 +1620,12 @@ internal fun OverviewControls(
                     val i = row * columns + col
                     val id = card.ids[i]
                     val modifier = Modifier.weight(1f)
-                        .then(if (gridEntry != null && !extraAction && i == 2) Modifier.focusRequester(gridEntry) else Modifier)
-                        .focusProperties { if (row == 0) this.up = if (live != null) liveFocus else up }
+                        .then(if (gridEntry != null && live == null && !extraAction && i == 2) Modifier.focusRequester(gridEntry) else Modifier)
+                        .focusProperties { if (row == 0) this.up = up }
                     if (grid) {
                         ActionButton(
                             connection, id, card.labels[i], false, modifier, card.taps[i], "${card.key}:$i",
-                            tile = true, compact = extraAction, icon = card.icons[i], artwork = card.images[i],
+                            tile = true, compact = extraAction || live != null, icon = card.icons[i], artwork = card.images[i],
                         )
                     } else {
                         ToggleRow(connection, id, card.labels[i], modifier, card.icons[i], iconSize = 26.dp)
@@ -1650,11 +1633,69 @@ internal fun OverviewControls(
                 }
             }
         }
-        if (extraAction) {
+        if (live != null) {
+            Row(
+                Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
+                NhkTile(
+                    live, onLive,
+                    Modifier.weight(1f).focusRequester(checkNotNull(gridEntry)),
+                )
+                if (extraAction) {
+                    ActionButton(
+                        connection, card.ids[4], card.labels[4], false, Modifier.weight(1f),
+                        card.taps[4], "${card.key}:4", tile = true, compact = true,
+                        icon = card.icons[4], artwork = card.images[4],
+                    )
+                }
+            }
+        } else if (extraAction) {
             ActionButton(
                 connection, card.ids[4], card.labels[4], false, Modifier.focusRequester(checkNotNull(gridEntry)),
                 card.taps[4], "${card.key}:4", icon = card.icons[4],
             )
+        }
+    }
+}
+
+@Composable
+private fun NhkTile(live: LiveMode, onClick: () -> Unit, modifier: Modifier) {
+    val context = LocalContext.current
+    val preview = live != LiveMode.Closed
+    val banner by produceState<ImageBitmap?>(null, context) {
+        value = withContext(Dispatchers.IO) {
+            val component = context.packageManager.getLeanbackLaunchIntentForPackage("jp.or.nhk.nhkworld.tv")
+                ?.component ?: return@withContext null
+            loadTileImage(context, InstalledApp("NHK", component, true))?.takeIf { it.isBanner }?.bitmap
+        }
+    }
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxHeight().semantics {
+            contentDescription = if (preview) "Show NHK World full screen" else "Play NHK World live"
+        },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        border = ClickableSurfaceDefaults.border(focusedBorder = HomeFocusBorder, pressedBorder = HomeFocusBorder),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth().background(Color.White), contentAlignment = Alignment.Center) {
+                val image = banner
+                if (image != null) {
+                    Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                } else {
+                    Text("NHK", style = HomeHeading, color = Color.Black)
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 20.dp).background(Color(0xFFBA1532)),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MdiIcon(if (preview) "mdi:fullscreen" else "mdi:play", size = 16.dp, color = Color.White)
+                Text(if (preview) "Full screen" else "LIVE", style = OverviewDetail, color = Color.White, maxLines = 1)
+            }
         }
     }
 }
