@@ -89,9 +89,9 @@ internal fun rainOutlook(
 private fun HaForecast.rainPercent() = rainChance?.takeIf { it in 0.5..100.0 }?.roundToInt()
 
 internal fun dailyOutlook(today: HaForecast, unit: String): String {
-    val range = listOfNotNull(today.temperature, today.lowTemperature).joinToString(" / ", transform = ::degrees)
+    val range = listOfNotNull(today.temperature, today.lowTemperature).joinToString("/", transform = ::degrees)
     val rain = today.rainPercent()?.let { "$it% rain" }
-        ?: today.rain?.takeIf { it >= 0.05 }?.let { "${"%.1f".format(it)} $unit rain" }
+        ?: today.rain?.takeIf { it >= 0.05 }?.let { "${(if (it < 9.95) "%.1f" else "%.0f").format(it)} $unit rain" }
     return listOfNotNull(range.ifEmpty { null }, rain).joinToString(" · ")
 }
 
@@ -120,7 +120,7 @@ fun WeatherReading(
     val rain = minuteRain(rainEntity, now.toInstant())
     val summary = rain?.summary ?: rainOutlook(hours, now, format, entity?.state) ?: day?.let {
         val detail = dailyOutlook(it, entity?.attributes?.optString("precipitation_unit").orEmpty().ifEmpty { "mm" })
-        if (it.time?.toLocalDate() == tomorrow && detail.isNotBlank()) "Tomorrow · $detail" else detail
+        if (it.time?.toLocalDate() == tomorrow && detail.isNotBlank()) "Tomorrow $detail" else detail
     }
     Column(verticalArrangement = Arrangement.spacedBy(if (indoor != null) 12.dp else 6.dp)) {
         val condition = weatherLabel(entity?.state) ?: entity?.name.orEmpty()
@@ -136,7 +136,7 @@ fun WeatherReading(
                 Text(temperature, style = HomeHeading.copy(fontSize = 42.sp, lineHeight = 48.sp), maxLines = 1)
                 Column(Modifier.weight(1f)) {
                     Text(condition, style = HomeBody, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(summary.orEmpty(), style = OverviewDetail, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(summary.orEmpty(), style = OverviewDetail, color = dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

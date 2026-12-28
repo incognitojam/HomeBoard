@@ -40,11 +40,19 @@ class ForecastTest {
 
     @Test fun dryDaysKeepTemperaturesWithoutZeroRainLabels() {
         val day = JSONObject().put("temperature", 14).put("templow", 6).put("precipitation", 0)
-        assertEquals("14° / 6°", dailyOutlook(HaForecast(day), "mm"))
+        assertEquals("14°/6°", dailyOutlook(HaForecast(day), "mm"))
         day.put("precipitation_probability", 0)
-        assertEquals("14° / 6°", dailyOutlook(HaForecast(day), "mm"))
+        assertEquals("14°/6°", dailyOutlook(HaForecast(day), "mm"))
         day.put("precipitation_probability", 35)
-        assertEquals("14° / 6° · 35% rain", dailyOutlook(HaForecast(day), "mm"))
+        assertEquals("14°/6° · 35% rain", dailyOutlook(HaForecast(day), "mm"))
+    }
+
+    @Test fun rainAmountsStayShortEnoughForOneLine() {
+        fun outlook(rain: Double) = dailyOutlook(HaForecast(JSONObject().put("temperature", 10).put("templow", 9).put("precipitation", rain)), "mm")
+        assertEquals("10°/9° · 5.4 mm rain", outlook(5.4))
+        assertEquals("10°/9° · 9.9 mm rain", outlook(9.94))
+        assertEquals("10°/9° · 10 mm rain", outlook(9.96))
+        assertEquals("10°/9° · 12 mm rain", outlook(12.4))
     }
 
     @Test fun ongoingRainUsesFirstDryHourRatherThanAnnouncingMoreRain() {
