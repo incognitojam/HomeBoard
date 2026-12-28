@@ -1618,8 +1618,6 @@ internal fun OverviewLights(card: SensorCard, connection: HaConnection, up: Focu
 @Composable
 internal fun NhkTile(modifier: Modifier, onLongClick: () -> Unit) {
     val context = LocalContext.current
-    var showPlayer by remember { mutableStateOf(false) }
-    if (showPlayer) NhkPlayer { showPlayer = false }
     val banner by produceState<ImageBitmap?>(null, context) {
         value = withContext(Dispatchers.IO) {
             val component = context.packageManager.getLeanbackLaunchIntentForPackage("jp.or.nhk.nhkworld.tv")
@@ -1628,7 +1626,7 @@ internal fun NhkTile(modifier: Modifier, onLongClick: () -> Unit) {
         }
     }
     Surface(
-        onClick = { showPlayer = true },
+        onClick = NhkLive::open,
         onLongClick = onLongClick,
         modifier = modifier.fillMaxHeight().artworkFocus(banner, Color.White).semantics {
             contentDescription = "Play NHK World live"

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Modified for HomeBoard One: optional popups for this TV’s Home Assistant messages. -->
+<!-- Modified for HomeBoard One: optional popups for this TV’s Home Assistant messages, and a link that plays NHK World. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- TV app: no touchscreen needed, runs on Android TV / Google TV -->
@@ -93,6 +93,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- Home Assistant's Android TV Remote opens links as a browser would -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="homeboard" android:host="live" android:path="/nhk_world" />
             </intent-filter>
         </activity>
 

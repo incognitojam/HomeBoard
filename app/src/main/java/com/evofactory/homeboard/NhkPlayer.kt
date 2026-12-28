@@ -33,6 +33,28 @@ import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 
+/** The one NHK player, opened by its tile or by [LINK], which Home Assistant can launch */
+internal object NhkLive {
+    private const val LINK = "homeboard://live/nhk_world"
+    private var opened = 0
+
+    /** Changes each time it's opened, so a repeated link restarts the stream; 0 while closed */
+    var session by mutableIntStateOf(0)
+        private set
+
+    fun open() {
+        session = ++opened
+    }
+
+    fun close() {
+        session = 0
+    }
+
+    fun openFrom(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW && intent.dataString == LINK) open()
+    }
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 internal fun NhkPlayer(onClose: () -> Unit) {

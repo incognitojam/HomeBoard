@@ -22,6 +22,18 @@ data:
 
 Popups appear silently for six seconds over other apps, fullscreen NHK playback and Ambient Mode. Returning to the dashboard dismisses them. Messages received there stay silent and never pop up later. Reuse the tag to update a message or send `message: clear_notification` with the same tag to clear it. Passive messages and Home Assistant's general persistent notifications don't pop up. Delivery requires a live connection.
 
+## HomeBoard One link for NHK World
+
+`homeboard://live/nhk_world` opens HomeBoard One's fullscreen NHK World player. With Home Assistant's Android TV Remote integration:
+
+```yaml
+action: remote.turn_on
+target:
+  entity_id: remote.example_tv
+data:
+  activity: homeboard://live/nhk_world
+```
+
 ## Features
 
 - **Cameras:** RTSP cameras in H.264 or H.265, with an optional substream for the grid. It plays as many live as your TV can decode, and shows the rest as their last picture.
