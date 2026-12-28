@@ -1,3 +1,4 @@
+// Modified for HomeBoard One: centre the logo of a banner that has it against one edge.
 package com.evofactory.homeboard
 
 import android.content.ComponentName
@@ -5,12 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.Settings
 import android.util.LruCache
 import android.widget.Toast
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toBitmap
 import org.json.JSONArray
 import org.json.JSONObject
@@ -86,10 +89,32 @@ fun loadTileImage(context: Context, app: InstalledApp): TileImage? {
     val activity = runCatching { pm.getActivityInfo(app.component, 0) }.getOrNull() ?: return null
     // ComponentInfo.loadBanner falls back to the application's banner
     val image = activity.loadBanner(pm)
-        ?.let { TileImage(it.toBitmap(width = 320, height = 180).asImageBitmap(), isBanner = true) }
+        ?.let { TileImage(it.toBitmap(width = 320, height = 180).let { b -> if (app.key in OffCentreBanners) b.centred() else b }.asImageBitmap(), isBanner = true) }
         ?: TileImage(activity.loadIcon(pm).toBitmap(width = 160, height = 160).asImageBitmap(), isBanner = false)
     tileImageCache.put(app.key, image)
     return image
+}
+
+// Apps whose banner is a logo against one edge of a plain background
+private val OffCentreBanners = setOf("com.rt.tv")
+
+/** How far right to move what's drawn on a plain background, the colour of the top left corner, to centre it */
+internal fun centringShift(width: Int, height: Int, pixel: (Int, Int) -> Int): Int {
+    val background = pixel(0, 0)
+    fun drawn(x: Int) = (0 until height).any { pixel(x, it) != background }
+    val left = (0 until width).firstOrNull(::drawn) ?: return 0
+    val right = (width - 1 downTo left).first(::drawn)
+    return (width - 1 - left - right) / 2
+}
+
+private fun Bitmap.centred(): Bitmap {
+    val shift = centringShift(width, height, ::getPixel)
+    if (shift == 0) return this
+    return createBitmap(width, height).also {
+        it.density = density // Otherwise the canvas scales a banner made for another screen density
+        it.eraseColor(getPixel(0, 0))
+        android.graphics.Canvas(it).drawBitmap(this, shift.toFloat(), 0f, null)
+    }
 }
 
 fun Context.launch(app: InstalledApp) {
