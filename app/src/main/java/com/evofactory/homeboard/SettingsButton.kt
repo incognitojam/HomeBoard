@@ -1,4 +1,4 @@
-// Modified for HomeBoard One: move network diagnostics into the settings menu.
+// Modified for HomeBoard One: move network diagnostics into the settings menu and leave out what isn't set up.
 package com.evofactory.homeboard
 
 import android.content.ActivityNotFoundException
@@ -36,9 +36,10 @@ fun SettingsButton(
     showHidden: Boolean,
     hiddenCount: Int,
     onShowHiddenChange: (Boolean) -> Unit,
-    onOpenCameras: () -> Unit,
+    // Null while there are none: the menu leaves them out
+    onOpenCameras: (() -> Unit)?,
     onOpenHomeAssistant: () -> Unit,
-    onOpenFrigate: () -> Unit,
+    onOpenFrigate: (() -> Unit)?,
     onOpenLauncherSettings: () -> Unit,
     onOpenNetworkDiagnostics: () -> Unit,
     showDebugInfo: Boolean,
@@ -62,19 +63,20 @@ fun SettingsButton(
             ContextMenu(
                 // The cog says what it is
                 title = null,
-                actions = listOf(
+                actions = listOfNotNull(
                     // The system Settings app has no tile in the row, so it's reachable from here
                     MenuAction(if (context.isGoogleTv()) "Google TV settings" else "Android TV settings") {
                         context.openSystemSettings()
                     },
                     MenuAction("HomeBoard settings", onOpenLauncherSettings),
                     MenuAction("Network diagnostics", onOpenNetworkDiagnostics),
-                    MenuAction("Cameras", onOpenCameras),
+                    onOpenCameras?.let { MenuAction("Cameras", it) },
                     MenuAction("Home Assistant", onOpenHomeAssistant),
-                    MenuAction("Frigate", onOpenFrigate),
+                    onOpenFrigate?.let { MenuAction("Frigate", it) },
                     showHiddenAction(showHidden, hiddenCount) { onShowHiddenChange(!showHidden) },
                     // Labels each video HW (the TV's video pipeline) or GPU, and shows the free memory in the top bar
-                    MenuAction(if (showDebugInfo) "Hide debug info" else "Display debug info") { onShowDebugInfoChange(!showDebugInfo) },
+                    MenuAction(if (showDebugInfo) "Hide debug info" else "Display debug info") { onShowDebugInfoChange(!showDebugInfo) }
+                        .takeIf { showDebugInfo || onOpenCameras != null || onOpenFrigate != null },
                 ),
                 onDismiss = { menuOpen = false },
                 placement = MenuPlacement.BelowAtRightMargin,

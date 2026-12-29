@@ -56,7 +56,6 @@ class MainActivity : ComponentActivity() {
     private var clipsShown by mutableStateOf(FrigateKind.entries.toList())
     private var clipPadding by mutableStateOf(FrigateCapture(FrigateCapture.CLIP_DEFAULT_S.toDouble(), FrigateCapture.CLIP_DEFAULT_S.toDouble()))
     private var blackBackground by mutableStateOf(false)
-    private var wholeVideoOnly by mutableStateOf(false)
     private var cameraGridMaxHardware by mutableIntStateOf(MAX_HARDWARE_DEFAULT)
     private var minimizeVideoStreams by mutableStateOf(false)
     private var haDialogOpen by mutableStateOf(false)
@@ -100,7 +99,6 @@ class MainActivity : ComponentActivity() {
         clipsShown = prefs.clipsShown
         clipPadding = prefs.clipPadding
         blackBackground = prefs.blackBackground
-        wholeVideoOnly = prefs.wholeVideoOnly
         cameraGridMaxHardware = prefs.cameraGridMaxHardware
         DebugOverlay.shown = prefs.showDebugInfo
         minimizeVideoStreams = prefs.minimizeVideoStreams
@@ -190,9 +188,9 @@ class MainActivity : ComponentActivity() {
                                 showHidden = showHidden,
                                 hiddenCount = hiddenApps?.size ?: 0,
                                 onShowHiddenChange = { showHidden = it },
-                                onOpenCameras = { camerasOpen = true },
+                                onOpenCameras = { camerasOpen = true }.takeIf { cameras.isNotEmpty() },
                                 onOpenHomeAssistant = { haDialogOpen = true },
-                                onOpenFrigate = { frigateOpen = true },
+                                onOpenFrigate = { frigateOpen = true }.takeIf { frigate.isSet },
                                 onOpenLauncherSettings = { launcherSettingsOpen = true },
                                 onOpenNetworkDiagnostics = { networkStatusOpen = true },
                                 showDebugInfo = DebugOverlay.shown,
@@ -365,11 +363,6 @@ class MainActivity : ComponentActivity() {
                             onBlackBackgroundChange = {
                                 blackBackground = it
                                 prefs.blackBackground = it
-                            },
-                            wholeVideoOnly = wholeVideoOnly,
-                            onWholeVideoOnlyChange = {
-                                wholeVideoOnly = it
-                                prefs.wholeVideoOnly = it
                             },
                             onDismiss = { launcherSettingsOpen = false },
                         )

@@ -48,6 +48,10 @@ adb shell settings put secure screensaver_components io.github.incognitojam.home
 
 To go back to Google's, use `com.google.android.apps.tv.dreamx/.service.Backdrop` instead.
 
+## HomeBoard One settings menu
+
+The menu lists Cameras and Frigate once they're set up, which importing a settings file or a transfer from another TV does.
+
 ## Features
 
 - **Cameras:** RTSP cameras in H.264 or H.265, with an optional substream for the grid. It plays as many live as your TV can decode, and shows the rest as their last picture.

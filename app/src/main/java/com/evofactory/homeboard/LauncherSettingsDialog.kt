@@ -1,3 +1,4 @@
+// Modified for HomeBoard One: drop the option for a camera on the home screen.
 package com.evofactory.homeboard
 
 import android.content.ComponentName
@@ -64,8 +65,6 @@ fun LauncherSettingsDialog(
     onImport: () -> Unit,
     blackBackground: Boolean,
     onBlackBackgroundChange: (Boolean) -> Unit,
-    wholeVideoOnly: Boolean,
-    onWholeVideoOnlyChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val replaceHome = catchHomeKey || reopenAfterHome
@@ -73,10 +72,9 @@ fun LauncherSettingsDialog(
     val serviceName = stringResource(R.string.home_override_label)
     val serviceOn = rememberHomeOverrideServiceOn()
     var advanced by remember { mutableStateOf(false) }
-    val advancedOption = remember { FocusRequester() }
     // The item last on, to come back to from the top row
     val items = remember { ListFocus() }
-    val itemKeys = if (advanced) listOf("whole-video", "hours-", "hours+") else listOf("gray", "black", "default", "catch", "reopen", "accessibility", "export", "import")
+    val itemKeys = if (advanced) listOf("hours-", "hours+") else listOf("gray", "black", "default", "catch", "reopen", "accessibility", "export", "import")
     var defaultHome by remember { mutableStateOf(context.defaultHome()) }
     val prefs = remember { LauncherPrefs(context) }
     // An option turned on, once its explanation is accepted
@@ -119,14 +117,6 @@ fun LauncherSettingsDialog(
     ) {
         LaunchedEffect(Unit) { items.requester(if (blackBackground) "black" else "gray").requestFocus() }
         if (advanced) {
-            HomeOption(
-                title = "Never show a camera partly",
-                description = "On the Home tab, scrolling past the first Home Assistant column moves the camera off the screen whole, even if that leaves room empty at the right.",
-                checked = wholeVideoOnly,
-                onClick = { onWholeVideoOnlyChange(!wholeVideoOnly) },
-                modifier = Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp).focusRequester(advancedOption).then(items.row("whole-video")).ringToTop(),
-            )
-            MenuDivider()
             LauncherAdvancedSettings(
                 firstModifier = items.row("hours-").ringToTop(right = false),
                 lastModifier = items.row("hours+").ringToTop(left = false),
