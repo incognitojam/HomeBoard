@@ -149,7 +149,7 @@ class DashboardOverviewTest {
         assertTrue(quiet.notices.isEmpty())
         assertEquals(4, source.conditionIds.size)
         assertEquals(listOf("sensor.indoor_1", "sensor.indoor_2"), quiet.indoor.map { it.id })
-        assertEquals("sensor.summary_1", quiet.summary.id)
+        assertEquals("sensor.summary_1", quiet.summary?.id)
         assertEquals(listOf("Item 1", "Item 2"), quiet.costs.map { it.name })
         val busy = layout("35 min", "idle", "Today 14:00–15:00")
         assertEquals(listOf("Item 1", "Item 3"), busy.notices.map { it.name })
@@ -159,6 +159,27 @@ class DashboardOverviewTest {
         assertEquals(quiet.actions.parts.first().key, full.actions.parts.first().key)
         assertEquals("demo_4", full.actions.taps[3]?.service)
         assertEquals(5, full.switches.buttons(full.switches.parts.first(), emptyMap()).size)
+    }
+
+    @Test fun theSummaryCanBeHiddenWithoutLosingTheLayout() {
+        val config = config(5)
+        val cards = config.getJSONArray("views").getJSONObject(0).getJSONArray("sections").getJSONObject(2).getJSONArray("cards")
+        val summary = (0 until cards.length()).map(cards::getJSONObject).single { it.optString("homeboard_role") == "summary" }
+        summary.put("visibility", org.json.JSONArray("""[{"condition":"state","entity":"binary_sensor.due","state":"on"}]"""))
+        val board = parseDashboard(config)!!
+        assertTrue("binary_sensor.due" in board.entityIds)
+        fun layout(due: String?) = board.visible(mapOf("binary_sensor.due" to due)).views.single().overview()!!
+        val shown = layout("on")
+        assertEquals("sensor.summary_1", shown.summary?.id)
+        for (state in listOf("off", "unavailable", null)) {
+            val hidden = layout(state)
+            assertNull(hidden.summary)
+            assertEquals(shown.costs.map { it.id }, hidden.costs.map { it.id })
+            assertEquals(shown.switches.ids.filter(::isHaToggle), hidden.switches.ids.filter(::isHaToggle))
+        }
+        // Two would leave no room for either
+        cards.put(JSONObject(summary.toString()).put("entity", "sensor.summary_2"))
+        assertNull(parseDashboard(config)!!.visible(mapOf("binary_sensor.due" to "on")).views.single().overview())
     }
 
     @Test fun everyCombinationOfFiveNoticesFitsTwoRowsInDashboardOrder() {

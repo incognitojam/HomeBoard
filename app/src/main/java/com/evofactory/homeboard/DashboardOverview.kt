@@ -66,7 +66,7 @@ internal class DashboardOverview(
     val nhkLive: Boolean,
     val indoor: List<Reading>,
     val heating: HeatingButton?,
-    val summary: Reading,
+    val summary: Reading?,
     val costs: List<Reading>,
     val notices: List<Reading>,
     val actions: SensorCard,
@@ -121,10 +121,10 @@ internal fun DashboardView.overview(): DashboardOverview? {
     val list = switches.distinct().singleOrNull() ?: return null
     if (grid === list || actions.size !in 4..5 || !grid.ids.take(actions.size).all(::isHaAction)) return null
     if (switches.size !in 1..5 || !list.ids.take(switches.size).all(::isHaToggle)) return null
-    if (groups["indoor"]?.size != 2 || groups["cost"]?.size != 2 || heating.size > 1) return null
+    if (groups["indoor"]?.size != 2 || groups["cost"]?.size != 2 || heating.size > 1 || groups["summary"].orEmpty().size > 1) return null
     return DashboardOverview(
         weather.singleOrNull() ?: return null, rainEntity, nhkLive, groups.getValue("indoor"), heating.singleOrNull(),
-        groups["summary"]?.singleOrNull() ?: return null, groups.getValue("cost"),
+        groups["summary"]?.single(), groups.getValue("cost"),
         groups["notice"].orEmpty(), grid, list,
     )
 }
@@ -162,7 +162,8 @@ internal fun Overview(
             }
             Column(Modifier.weight(25f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 EnergyCard(board.costs, connection, Modifier.weight(3f).fillMaxWidth().then(panel))
-                CollectionCard(board.summary, connection, Modifier.weight(2f).fillMaxWidth().then(panel))
+                // Energy takes the whole column while the dashboard hides the summary
+                if (board.summary != null) CollectionCard(board.summary, connection, Modifier.weight(2f).fillMaxWidth().then(panel))
             }
             Box(Modifier.weight(31f)) { OverviewLights(board.switches, connection, up, entry, heatingFocus.button.takeIf { board.heating != null }) }
         }
@@ -276,21 +277,24 @@ private fun EnergyCard(costs: List<Reading>, connection: HaConnection, modifier:
     val values = costs.map { it.value(connection) }
     val day = sharedCostDay(values)
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.SpaceEvenly) {
+    Column(modifier.padding(horizontal = 12.dp).padding(top = 6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("Energy", style = HomeHeading)
             if (day != null) Text(day, style = OverviewDetail, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        costs.forEachIndexed { index, cost ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                EnergyIcon(cost.symbol(connection))
-                val label = cost.name ?: connection.entities[cost.id]?.name.orEmpty()
-                val date = values[index].substringAfterLast(" · ", "")
-                Column(Modifier.weight(1f)) {
-                    Text(label, style = HomeBody, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (day == null && date.isNotBlank()) Text(date, style = OverviewDetail, color = dim, maxLines = 1)
+        // The heading stays level with the other cards' when this one is tall
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.SpaceEvenly) {
+            costs.forEachIndexed { index, cost ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    EnergyIcon(cost.symbol(connection))
+                    val label = cost.name ?: connection.entities[cost.id]?.name.orEmpty()
+                    val date = values[index].substringAfterLast(" · ", "")
+                    Column(Modifier.weight(1f)) {
+                        Text(label, style = HomeBody, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (day == null && date.isNotBlank()) Text(date, style = OverviewDetail, color = dim, maxLines = 1)
+                    }
+                    Text(values[index].substringBeforeLast(" · "), style = HomeHeading, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(values[index].substringBeforeLast(" · "), style = HomeHeading, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
