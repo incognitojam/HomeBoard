@@ -1,4 +1,4 @@
-// Modified for HomeBoard One: show the dashboard above the apps and open live channels from links.
+// Modified for HomeBoard One: show the dashboard above the apps, open live channels from links and return to a tile.
 package com.evofactory.homeboard
 
 import android.content.Intent
@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -78,6 +79,8 @@ class MainActivity : ComponentActivity() {
     private var replaceHome by mutableStateOf(false)
     private var catchHomeKey by mutableStateOf(false)
     private var reopenAfterHome by mutableStateOf(false)
+    private var topBarSelected = false
+    private var goToFirstTile by mutableIntStateOf(0)
     private var exportOpen by mutableStateOf(false)
     private var importOpen by mutableStateOf(false)
     // Home override's crash guard: the launcher counts as started once it has stayed up a moment
@@ -131,7 +134,6 @@ class MainActivity : ComponentActivity() {
                     val networkFocus = remember { FocusRequester() }
                     val cogFocus = remember { FocusRequester() }
                     var firstTileSelected by remember { mutableStateOf(false) }
-                    var goToFirstTile by remember { mutableIntStateOf(0) }
                     fun backStep() {
                         if (firstTileSelected || visible.isNullOrEmpty()) runCatching { cogFocus.requestFocus() }
                         else goToFirstTile++
@@ -167,6 +169,7 @@ class MainActivity : ComponentActivity() {
                         HomeTopBar(
                             showFreeMemory = DebugOverlay.shown,
                             modifier = Modifier
+                                .onFocusChanged { topBarSelected = it.hasFocus }
                                 .fillMaxWidth()
                                 .padding(start = EdgePadding, top = TopPadding, end = EdgePadding),
                             actions = {
@@ -552,6 +555,8 @@ class MainActivity : ComponentActivity() {
         inFront = false
         dashboardVisible.value = false
         leftFrontAt = SystemClock.elapsedRealtime()
+        // Come back to the tiles, not to Settings
+        if (topBarSelected) goToFirstTile++
         window.decorView.removeCallbacks(confirmStarted)
     }
 
