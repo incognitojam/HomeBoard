@@ -190,6 +190,7 @@ internal fun AppRow(
     goToFirstTile: Int,
     onFirstTileSelected: (Boolean) -> Unit,
     overviewEntry: FocusRequester?,
+    heatingFocus: HeatingFocus,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -382,7 +383,10 @@ internal fun AppRow(
                     if (!mixed || index / VisibleTiles == shown.lastIndex / VisibleTiles) down = FocusRequester.Cancel
                     if (index == 0 || mixed && index % VisibleTiles == 0) left = FocusRequester.Cancel
                     if (index == shown.lastIndex || mixed && index % VisibleTiles == VisibleTiles - 1) right = FocusRequester.Cancel
-                    if (index < VisibleTiles && overviewEntry != null) up = overviewEntry
+                    if (index < VisibleTiles && overviewEntry != null) {
+                        // The heating button, if there is one, is above the left half of the row
+                        up = if (board?.heating != null && index < VisibleTiles / 2) heatingFocus.button else overviewEntry
+                    }
                 }
                 .onPreviewKeyEvent { event ->
                     if (moving) return@onPreviewKeyEvent onMoveKey(event)
@@ -437,7 +441,7 @@ internal fun AppRow(
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(VisibleTiles), state = grid,
                     modifier = Modifier.padding(vertical = TileGrowRoom)
-                        .height(tileHeight * 2 + TileSpacing).focusRestorer(),
+                        .height(tileHeight * 2 + TileSpacing).focusRequester(heatingFocus.tiles).focusRestorer(),
                     contentPadding = PaddingValues(horizontal = EdgePadding),
                     horizontalArrangement = Arrangement.spacedBy(TileSpacing),
                     verticalArrangement = Arrangement.spacedBy(TileSpacing),

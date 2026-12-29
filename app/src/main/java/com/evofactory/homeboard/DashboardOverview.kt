@@ -5,18 +5,25 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import java.time.DayOfWeek
 import java.time.format.TextStyle
@@ -27,6 +34,8 @@ internal val OverviewColors = AppColorScheme.copy(
     onSurface = Color(0xFFF3F6FC), onSurfaceVariant = Color(0xFFB6C6D5),
 )
 internal val OverviewAccent = Color(0xFF9FCEFF)
+internal val OverviewButton = Color(0xFF314459)
+internal val OverviewButtonFocused = Color(0xFF435E79)
 internal val OverviewDetail = HomeBody.copy(fontSize = 14.sp, lineHeight = 18.sp)
 
 internal fun summaryIconColor(entity: HaEntity?): Color {
@@ -41,11 +50,21 @@ internal class Reading(val id: String, val name: String?, val icon: String?) {
     fun symbol(connection: HaConnection) = icon ?: connection.entities[id]?.icon.orEmpty()
 }
 
+/** A sensor tile among the indoor readings whose OK runs an action, such as a timed warm-up */
+internal class HeatingButton(val reading: Reading, val tap: HaTap, val tapKey: String)
+
+/** Between the heating button and the tiles below it: focus search on its own would go from the button to the lights */
+internal class HeatingFocus {
+    val button = FocusRequester()
+    val tiles = FocusRequester()
+}
+
 internal class DashboardOverview(
     val weather: String,
     val rainEntity: String?,
     val nhkLive: Boolean,
     val indoor: List<Reading>,
+    val heating: HeatingButton?,
     val summary: Reading,
     val costs: List<Reading>,
     val notices: List<Reading>,
@@ -76,6 +95,7 @@ internal fun DashboardView.overview(): DashboardOverview? {
     val weather = mutableListOf<String>()
     val actions = mutableListOf<SensorCard>()
     val switches = mutableListOf<SensorCard>()
+    val heating = mutableListOf<HeatingButton>()
     for (card in cards) {
         for ((i, id) in card.ids.withIndex()) {
             val role = card.roles[i]
@@ -87,6 +107,10 @@ internal fun DashboardView.overview(): DashboardOverview? {
                 isHaWeather(id) -> weather.add(id)
                 isHaAction(id) -> actions.add(card)
                 isHaToggle(id) && i !in card.taps -> switches.add(card)
+                id.startsWith("sensor.") && "indoor" in card.roles.values -> {
+                    val tap = card.taps[i] ?: return null
+                    heating.add(HeatingButton(Reading(id, card.labels[i], card.icons[i]), tap, "${card.key}:$i"))
+                }
                 else -> return null
             }
         }
@@ -96,9 +120,9 @@ internal fun DashboardView.overview(): DashboardOverview? {
     val list = switches.distinct().singleOrNull() ?: return null
     if (grid === list || actions.size !in 4..5 || !grid.ids.take(actions.size).all(::isHaAction)) return null
     if (switches.size !in 1..5 || !list.ids.take(switches.size).all(::isHaToggle)) return null
-    if (groups["indoor"]?.size != 2 || groups["cost"]?.size != 2) return null
+    if (groups["indoor"]?.size != 2 || groups["cost"]?.size != 2 || heating.size > 1) return null
     return DashboardOverview(
-        weather.singleOrNull() ?: return null, rainEntity, nhkLive, groups.getValue("indoor"),
+        weather.singleOrNull() ?: return null, rainEntity, nhkLive, groups.getValue("indoor"), heating.singleOrNull(),
         groups["summary"]?.singleOrNull() ?: return null, groups.getValue("cost"),
         groups["notice"].orEmpty(), grid, list,
     )
@@ -114,7 +138,7 @@ internal fun sharedCostDay(values: List<String>): String? {
 @Composable
 internal fun Overview(
     board: DashboardOverview, connection: HaConnection, up: FocusRequester,
-    entry: FocusRequester, modifier: Modifier,
+    entry: FocusRequester, heatingFocus: HeatingFocus, modifier: Modifier,
 ) {
     Column(modifier) {
         val panel = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
@@ -122,7 +146,14 @@ internal fun Overview(
             Column(Modifier.weight(42f).fillMaxHeight().then(panel).padding(horizontal = 14.dp), verticalArrangement = Arrangement.Center) {
                 val id = board.weather
                 WeatherReading(connection.entities[id], connection.hourly[id], connection.daily[id], board.rainEntity?.let { connection.entities[it] }) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (board.heating != null) {
+                        HeatingRow(board.indoor, board.heating, connection, Modifier.focusRequester(heatingFocus.button).focusProperties {
+                            this.up = up
+                            down = heatingFocus.tiles
+                            left = FocusRequester.Cancel
+                            right = entry
+                        })
+                    } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MdiIcon(board.indoor.first().symbol(connection), size = 24.dp, color = MaterialTheme.colorScheme.onSurface)
                         Text(board.indoor.joinToString(" · ") { it.value(connection) }, style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
@@ -132,7 +163,7 @@ internal fun Overview(
                 EnergyCard(board.costs, connection, Modifier.weight(3f).fillMaxWidth().then(panel))
                 CollectionCard(board.summary, connection, Modifier.weight(2f).fillMaxWidth().then(panel))
             }
-            Box(Modifier.weight(31f)) { OverviewLights(board.switches, connection, up, entry) }
+            Box(Modifier.weight(31f)) { OverviewLights(board.switches, connection, up, entry, heatingFocus.button.takeIf { board.heating != null }) }
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 40.dp, max = 60.dp), contentAlignment = Alignment.Center) {
             val status = haStatusMessage(connection)
@@ -141,6 +172,51 @@ internal fun Overview(
             } else if (board.notices.isNotEmpty()) {
                 NoticeStrip(board.notices, connection)
             }
+        }
+    }
+}
+
+@Composable
+private fun HeatingRow(indoor: List<Reading>, heating: HeatingButton, connection: HaConnection, modifier: Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+    val reading = heating.reading
+    val ready = connection.session != null && connection.runningAction == null
+    val content = colors.onSurface.copy(alpha = if (ready) 1f else 0.5f)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        IconLines(indoor.first().symbol(connection), indoor.first().value(connection), indoor.last().value(connection), Modifier.weight(1f))
+        Surface(
+            onClick = { connection.runTap(heating.tapKey, heating.tap, scope, context) },
+            modifier = modifier,
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = OverviewButton, contentColor = content,
+                focusedContainerColor = OverviewButtonFocused, focusedContentColor = colors.onSurface,
+                pressedContainerColor = OverviewButtonFocused, pressedContentColor = colors.onSurface,
+            ),
+            border = ClickableSurfaceDefaults.border(focusedBorder = HomeFocusBorder, pressedBorder = HomeFocusBorder),
+        ) {
+            IconLines(
+                reading.symbol(connection), reading.name ?: connection.entities[reading.id]?.name.orEmpty(),
+                if (connection.runningAction == heating.tapKey) "Running…" else reading.value(connection),
+                Modifier.width(HeatingButtonWidth).padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+// Steady while its text changes, and wide enough for "Offline · will turn off"
+private val HeatingButtonWidth = 176.dp
+
+@Composable
+private fun IconLines(symbol: String, first: String, second: String, modifier: Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MdiIcon(symbol, size = 24.dp, color = LocalContentColor.current)
+        Column {
+            Text(first, style = HomeBody, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(second, style = OverviewDetail, color = LocalContentColor.current.copy(alpha = LocalContentColor.current.alpha * 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

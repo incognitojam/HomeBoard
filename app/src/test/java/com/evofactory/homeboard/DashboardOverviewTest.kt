@@ -77,6 +77,33 @@ class DashboardOverviewTest {
         assertNull(parseDashboard(config(6))!!.views.single().overview())
     }
 
+    @Test fun oneSensorWithAnActionCanJoinTheIndoorReadings() {
+        val button = """{"type":"tile","entity":"sensor.warm_up","name":"Warm up","icon":"mdi:heating-coil",
+            "tap_action":{"action":"perform-action","perform_action":"script.warm_up"}}"""
+        fun layout(section: Int, vararg tiles: String): DashboardOverview? {
+            val config = config(5)
+            val cards = config.getJSONArray("views").getJSONObject(0).getJSONArray("sections").getJSONObject(section).getJSONArray("cards")
+            tiles.forEach { cards.put(JSONObject(it)) }
+            val board = parseDashboard(config)!!
+            if (tiles.isNotEmpty()) assertTrue("sensor.warm_up" in board.entityIds)
+            return board.visible(emptyMap()).views.single().overview()
+        }
+        val plain = layout(1)!!
+        assertNull(plain.heating)
+        val heated = layout(1, button)!!
+        assertEquals("sensor.warm_up", heated.heating!!.reading.id)
+        assertEquals("Warm up", heated.heating.reading.name)
+        assertEquals("mdi:heating-coil", heated.heating.reading.icon)
+        assertEquals("script.warm_up", "${heated.heating.tap.domain}.${heated.heating.tap.service}")
+        assertEquals(plain.indoor.map { it.id }, heated.indoor.map { it.id })
+        assertEquals(plain.channelKeys(), heated.channelKeys())
+        assertEquals(plain.switches.ids, heated.switches.ids)
+        // Only one, only beside the indoor readings, and only with something to run
+        assertNull(layout(1, button, button))
+        assertNull(layout(3, button))
+        assertNull(layout(1, """{"type":"tile","entity":"sensor.warm_up"}"""))
+    }
+
     @Test fun livePlaybackOnlyAppearsForTheRecognisedChannel() {
         val config = config(5)
         val options = config.getJSONArray("views").getJSONObject(0).getJSONObject("homeboard")

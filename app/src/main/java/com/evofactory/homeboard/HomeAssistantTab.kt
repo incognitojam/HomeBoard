@@ -276,6 +276,7 @@ internal fun HaAssistantTab(
     onOverviewChange: (DashboardOverview?) -> Unit,
     gridShown: Boolean,
     overviewEntry: FocusRequester,
+    heatingFocus: HeatingFocus,
 ) {
     val source = connection.dashboard(dashboard)
     val states = source?.conditionIds?.associateWith { connection.entities[it]?.state }.orEmpty()
@@ -369,7 +370,7 @@ internal fun HaAssistantTab(
                     onOverviewChange(overview)
                     onDispose { onOverviewChange(null) }
                 }
-                Overview(overview, connection, cardsUp, overviewEntry, Modifier.fillMaxSize().padding(horizontal = inset))
+                Overview(overview, connection, cardsUp, overviewEntry, heatingFocus, Modifier.fillMaxSize().padding(horizontal = inset))
                 return@BoxWithConstraints
             }
             // Into the margin below, unless over the status line or at the screen's edge already
@@ -1472,7 +1473,7 @@ private fun Modifier.widenBy(by: Dp) = layout { measurable, constraints ->
     layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
 }
 
-private val HomeFocusBorder = Border(BorderStroke(3.dp, Color.White))
+internal val HomeFocusBorder = Border(BorderStroke(3.dp, Color.White))
 
 @Composable
 internal fun SwitchMark(on: Boolean, color: Color) {
@@ -1530,7 +1531,7 @@ internal fun ActionButton(
         }.value
     } else null
     val focus = if (tile) Border.None else HomeFocusBorder
-    val focusedColor = if (lit) SwitchOn else if (tile) Color(0xFF435E79) else HigherSurface
+    val focusedColor = if (lit) SwitchOn else if (tile) OverviewButtonFocused else HigherSurface
     Surface(
         onClick = { if (tap != null) connection.runTap(actionKey, tap, scope, context) else connection.runAction(id, scope, context) },
         onLongClick = onLongClick,
@@ -1538,7 +1539,7 @@ internal fun ActionButton(
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (lit) SwitchOn else if (tile) Color(0xFF314459) else if (raised) HigherSurface else RaisedSurface,
+            containerColor = if (lit) SwitchOn else if (tile) OverviewButton else if (raised) HigherSurface else RaisedSurface,
             contentColor = if (ready) content else content.copy(alpha = 0.5f),
             focusedContainerColor = focusedColor,
             focusedContentColor = content,
@@ -1599,7 +1600,7 @@ internal fun ActionButton(
 }
 
 @Composable
-internal fun OverviewLights(card: SensorCard, connection: HaConnection, up: FocusRequester, entry: FocusRequester) {
+internal fun OverviewLights(card: SensorCard, connection: HaConnection, up: FocusRequester, entry: FocusRequester, heating: FocusRequester?) {
     val count = card.ids.count(::isHaToggle)
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
@@ -1609,7 +1610,10 @@ internal fun OverviewLights(card: SensorCard, connection: HaConnection, up: Focu
         repeat(count) { i ->
             val modifier = Modifier.weight(1f)
                 .then(if (i == count - 1) Modifier.focusRequester(entry) else Modifier)
-                .focusProperties { if (i == 0) this.up = up }
+                .focusProperties {
+                    if (i == 0) this.up = up
+                    if (heating != null) left = heating
+                }
             ToggleRow(connection, card.ids[i], card.labels[i], modifier, card.icons[i], iconSize = 24.dp)
         }
     }
