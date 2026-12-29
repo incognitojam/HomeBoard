@@ -232,7 +232,7 @@ class HaConnection {
  * Home Assistant, to show the new one.
  */
 @Composable
-fun rememberHaConnection(server: HaServer, entityIds: List<String>, dashboards: List<String>, deviceName: String): HaConnection {
+fun rememberHaConnection(server: HaServer, entityIds: List<String>, dashboards: List<String>, deviceName: String, notifications: Boolean = true): HaConnection {
     // Only one socket can own the TV's local push channel. The dashboard still
     // follows the activity lifecycle when the popup service owns that channel.
     val background = HaPopupService.status
@@ -264,8 +264,8 @@ fun rememberHaConnection(server: HaServer, entityIds: List<String>, dashboards: 
                             followForecast(id, "hourly") { connection.hourly[id] = it }
                             followForecast(id, "daily") { connection.daily[id] = it }
                         }
-                        followNotifications(connection.notifications) { NotificationSound.play(context) }
-                        if (background == null && HaPopupService.status == null) {
+                        if (notifications) followNotifications(connection.notifications) { NotificationSound.play(context) }
+                        if (notifications && background == null && HaPopupService.status == null) {
                             setUpPush(connection.localPush, prefs, context, haDeviceName(context, deviceName))
                         }
                         connection.session = this

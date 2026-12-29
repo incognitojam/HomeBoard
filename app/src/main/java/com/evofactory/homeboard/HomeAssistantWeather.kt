@@ -263,7 +263,7 @@ private val cloud by lazy {
 }
 
 @Composable
-private fun OverviewWeatherIcon(condition: String?, iconSize: Dp) {
+internal fun OverviewWeatherIcon(condition: String?, iconSize: Dp) {
     when (condition) {
         "sunny" -> MdiIcon(weatherIcon(condition), size = iconSize, color = SunYellow)
         "rainy" -> MdiIcon("mdi:water", size = iconSize, color = RainBlue)

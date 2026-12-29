@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Modified for HomeBoard One: optional popups for this TV’s Home Assistant messages, and links to live channels. -->
+<!-- Modified for HomeBoard One: optional popups for this TV’s Home Assistant messages, links to live channels, and a screensaver of paintings. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- TV app: no touchscreen needed, runs on Android TV / Google TV -->
@@ -140,6 +140,18 @@
             android:name=".CameraScreensaver"
             android:exported="true"
             android:label="@string/screensaver_label"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+
+        <!-- The screensaver of paintings, with the time and the Home layout's weather and notices -->
+        <service
+            android:name=".ArtScreensaver"
+            android:exported="true"
+            android:label="@string/art_screensaver_label"
             android:permission="android.permission.BIND_DREAM_SERVICE">
             <intent-filter>
                 <action android:name="android.service.dreams.DreamService" />

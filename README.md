@@ -36,6 +36,18 @@ data:
   activity: homeboard://live/nhk_world
 ```
 
+## HomeBoard One art screensaver
+
+Landscape paintings and Japanese prints from the [Cleveland Museum of Art's open access collection](https://www.clevelandart.org/open-access), with a clock. With the combined dashboard view, it also shows the weather, the view's notices, the heating button while its sensor sets `homeboard_icon_color`, and the summary tile. Any button ends it.
+
+The first time it runs, it downloads its pictures one by one from the museum and keeps them on the TV. Google TV's settings can't choose another app's screensaver, so choose it with adb:
+
+```sh
+adb shell settings put secure screensaver_components io.github.incognitojam.homeboard/com.evofactory.homeboard.ArtScreensaver
+```
+
+To go back to Google's, use `com.google.android.apps.tv.dreamx/.service.Backdrop` instead.
+
 ## Features
 
 - **Cameras:** RTSP cameras in H.264 or H.265, with an optional substream for the grid. It plays as many live as your TV can decode, and shows the rest as their last picture.
@@ -51,7 +63,7 @@ Cameras, Home Assistant and Frigate are all optional. Without them, HomeBoard is
 
 ## Privacy
 
-There's no account, no analytics and no HomeBoard server. The app connects to the addresses you enter, to other TVs on your network when you transfer settings, and to wherever your other apps keep the pictures of the shows in Continue Watching. Your Home Assistant password isn't stored: the TV keeps a login you can revoke from your Home Assistant profile.
+There's no account, no analytics and no HomeBoard server. The app connects to the addresses you enter, to other TVs on your network when you transfer settings, to wherever your other apps keep the pictures of the shows in Continue Watching, and to the Cleveland Museum of Art if you use the art screensaver. Your Home Assistant password isn't stored: the TV keeps a login you can revoke from your Home Assistant profile.
 
 ## Requirements
 

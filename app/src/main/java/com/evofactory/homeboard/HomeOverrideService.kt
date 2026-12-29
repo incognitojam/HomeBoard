@@ -123,7 +123,7 @@ class HomeOverrideService : AccessibilityService() {
             return true
         }
         // HomeBoard's screensaver ends, and the launcher opens on its Home tab, whatever was under it
-        val screensaver = CameraScreensaver.showing
+        val screensaver = CameraScreensaver.showing ?: ArtScreensaver.showing
         if (screensaver != null && prefs.replaceHome) {
             AppLog.i(TAG, "Home pressed in the screensaver: ending it")
             screensaver.finish()
