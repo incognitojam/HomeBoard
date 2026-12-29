@@ -24,12 +24,6 @@ class ArtScreensaverTest {
         }
     }
 
-    @Test fun onlyTheCornerBehindTheTitleDecidesItsColour() {
-        assertTrue(hasPaleCorner(2080, 1170) { x, y -> if (x < 700 && y < 160) 0.6f else 0f })
-        assertFalse(hasPaleCorner(2080, 1170) { x, y -> if (x < 700 && y < 160) 0.1f else 1f })
-        assertFalse(hasPaleCorner(640, 360) { x, y -> check(x < 640 && y < 360); 0f })
-    }
-
     private fun weather(state: String) = HaEntity("weather.example", state, JSONObject().put("temperature", 10))
     private fun rain(vararg rates: Pair<Int, Double>): HaEntity {
         val list = rates.flatMap { (minutes, rate) -> List(minutes) { rate } }

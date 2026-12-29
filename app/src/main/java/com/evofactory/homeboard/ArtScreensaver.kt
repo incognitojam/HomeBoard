@@ -14,7 +14,6 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -33,11 +31,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -129,14 +127,7 @@ internal class Artwork(val id: String, val title: String, val credit: String, va
     val url get() = "https://openaccess-cdn.clevelandart.org/$id/${id}_print.jpg"
 }
 
-/** [paleCorner]: whether the title, top left, reads better dark than white */
-internal class Slide(val art: Artwork, val image: ImageBitmap, val paleCorner: Boolean)
-
-/** Averages the part of the picture behind the title. Under 0.3, white is clear enough with a light shade. */
-internal fun hasPaleCorner(width: Int, height: Int, luminance: (Int, Int) -> Float): Boolean {
-    val samples = (0 until 192).map { i -> luminance((width * (0.045f + i % 24 * 0.012f)).toInt(), (height * (0.05f + i / 24 * 0.011f)).toInt()) }
-    return samples.average() > 0.3
-}
+internal class Slide(val art: Artwork, val image: ImageBitmap)
 
 internal fun parseArtworks(text: String): List<Artwork> = text.lines().filter { it.isNotBlank() }.map { line ->
     val (id, title, credit, crop) = line.split('\t')
@@ -161,11 +152,10 @@ private class ArtGallery(private val context: Context) {
         // Unreadable: downloaded again next time
         if (bitmap == null) file(art).delete()
         bitmap?.let {
-            val pale = hasPaleCorner(it.width, it.height) { x, y -> Color(it.getPixel(x, y)).luminance() }
             // Handed to the graphics chip now, not in the first frame of the fade
             val ready = it.copy(Bitmap.Config.HARDWARE, false)
             if (ready != null) it.recycle()
-            Slide(art, (ready ?: it).asImageBitmap(), pale)
+            Slide(art, (ready ?: it).asImageBitmap())
         }
     }
 
@@ -276,32 +266,36 @@ internal fun ArtScene(slide: Slide?, board: DashboardOverview?, connection: HaCo
             if (shown != null) DriftingPicture(shown.image, opacity)
         }
         Box(Modifier.fillMaxSize().background(PictureShade))
-        val titleShade = animateFloatAsState(if (slide?.paleCorner == false) 1f else 0f, tween(FADE_MS), label = "title shade")
-        Box(Modifier.fillMaxSize().drawBehind { drawRect(TitleShade, alpha = titleShade.value) })
-        AnimatedContent(slide, transitionSpec = { fadeIn(tween(FADE_MS)) togetherWith fadeOut(tween(FADE_MS / 2)) }, label = "title") { shown ->
-            if (shown != null) Column(Modifier.padding(horizontal = 44.dp, vertical = 28.dp).widthIn(max = 480.dp)) {
-                val ink = (if (shown.paleCorner) Color(0xFF0C141C) else Color.White).copy(alpha = 0.9f)
-                Text(shown.art.title, style = overlayText(17, FontWeight.Medium, ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(shown.art.credit, style = overlayText(16, color = ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
         Row(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 44.dp, vertical = 28.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            val context = LocalContext.current
-            val clock = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm"
-            val date = DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEMMMMd")
-            Text(now.format(DateTimeFormatter.ofPattern(clock)), style = overlayText(76, FontWeight.Light), maxLines = 1)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(now.format(DateTimeFormatter.ofPattern(date)), style = overlayText(22), maxLines = 1)
-                if (board != null) Weather(board, connection, now)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                val context = LocalContext.current
+                val clock = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm"
+                val date = DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEMMMMd")
+                Text(now.format(DateTimeFormatter.ofPattern(clock)), style = overlayText(76, FontWeight.Light), maxLines = 1)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(now.format(DateTimeFormatter.ofPattern(date)), style = overlayText(22), maxLines = 1)
+                    if (board != null) Weather(board, connection, now)
+                }
             }
-            Spacer(Modifier.weight(1f))
-            AnimatedVisibility(board != null, enter = fadeIn(), exit = fadeOut()) {
-                if (board != null) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (notice in screensaverNotices(board, connection).take(4)) {
-                        OverlayLine(notice.text, 20) { MdiIcon(notice.symbol, size = 23.dp, color = notice.color) }
+            // What needs attention, above the picture's title: down here, white shows on any picture
+            Column(Modifier.weight(1f).padding(bottom = 10.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AnimatedVisibility(board != null, enter = fadeIn(), exit = fadeOut()) {
+                    val notices = board?.let { screensaverNotices(it, connection) }.orEmpty().take(4)
+                    if (notices.isNotEmpty()) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (notice in notices) OverlayLine(notice.text, 20) { MdiIcon(notice.symbol, size = 23.dp, color = notice.color) }
+                    }
+                }
+                AnimatedContent(
+                    slide, contentAlignment = Alignment.BottomEnd, label = "title",
+                    transitionSpec = { fadeIn(tween(FADE_MS)) togetherWith fadeOut(tween(FADE_MS / 2)) },
+                ) { shown ->
+                    if (shown != null) Column(horizontalAlignment = Alignment.End) {
+                        val ink = Color.White.copy(alpha = 0.8f)
+                        Text(shown.art.title, style = overlayText(17, FontWeight.Medium, ink), textAlign = TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(shown.art.credit, style = overlayText(16, color = ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -373,12 +367,8 @@ private fun OverlayLine(text: String, size: Int, icon: @Composable () -> Unit) {
 private val PictureShade = Brush.verticalGradient(
     0.55f to Color.Transparent, 0.8f to Color.Black.copy(alpha = 0.34f), 1f to Color.Black.copy(alpha = 0.68f),
 )
-private val TitleShade = Brush.verticalGradient(
-    0f to Color.Black.copy(alpha = 0.45f), 0.13f to Color.Black.copy(alpha = 0.38f), 0.35f to Color.Transparent,
-)
 
-/** White on dark, or dark on pale, each with a soft edge of the opposite */
 private fun overlayText(size: Int, weight: FontWeight = FontWeight.Normal, color: Color = Color.White) = TextStyle(
     color = color, fontSize = size.sp, lineHeight = (size * 1.12f).sp, fontWeight = weight,
-    shadow = if (color.luminance() > 0.5f) Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 2f), 14f) else Shadow(Color.White.copy(alpha = 0.35f), blurRadius = 14f),
+    shadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 2f), 14f),
 )
