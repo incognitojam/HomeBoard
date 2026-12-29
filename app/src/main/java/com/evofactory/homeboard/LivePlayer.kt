@@ -33,31 +33,37 @@ import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 
-/** The one NHK player, opened by its tile or by [LINK], which Home Assistant can launch */
-internal object NhkLive {
-    private const val LINK = "homeboard://live/nhk_world"
-    private var opened = 0
+enum class LiveChannel(val id: String, val key: String, val title: String, val packageName: String, val stream: String) {
+    NHK("nhk_world", "channel:nhk", "NHK World", "jp.or.nhk.nhkworld.tv", "https://masterpl.hls.nhkworld.jp/hls/w/live/master.m3u8"),
+    RT("rt", "channel:rt", "RT", "com.rt.tv", "https://rt-glb.rttv.com/live/rtnews/playlist.m3u8");
 
-    /** Changes each time it's opened, so a repeated link restarts the stream; 0 while closed */
-    var session by mutableIntStateOf(0)
+    companion object {
+        fun fromLink(link: String?) = entries.firstOrNull { link == "homeboard://live/${it.id}" }
+    }
+}
+
+internal object LivePlayback {
+    // A fresh session restarts playback even when the same link opens again.
+    class Session(val channel: LiveChannel)
+    var session by mutableStateOf<Session?>(null)
         private set
 
-    fun open() {
-        session = ++opened
+    fun open(channel: LiveChannel) {
+        session = Session(channel)
     }
 
     fun close() {
-        session = 0
+        session = null
     }
 
     fun openFrom(intent: Intent) {
-        if (intent.action == Intent.ACTION_VIEW && intent.dataString == LINK) open()
+        if (intent.action == Intent.ACTION_VIEW) LiveChannel.fromLink(intent.dataString)?.let(::open)
     }
 }
 
 @OptIn(UnstableApi::class)
 @Composable
-internal fun NhkPlayer(onClose: () -> Unit) {
+internal fun LivePlayer(channel: LiveChannel, onClose: () -> Unit) {
     val activity = LocalActivity.current as ComponentActivity
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var status by remember { mutableStateOf<String?>("Connecting…") }
@@ -107,7 +113,7 @@ internal fun NhkPlayer(onClose: () -> Unit) {
                     }
                 }
             })
-            setMediaItem(MediaItem.fromUri("https://masterpl.hls.nhkworld.jp/hls/w/live/master.m3u8"))
+            setMediaItem(MediaItem.fromUri(channel.stream))
             prepare()
             play()
         }

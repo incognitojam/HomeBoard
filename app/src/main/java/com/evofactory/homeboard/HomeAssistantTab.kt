@@ -1621,20 +1621,20 @@ internal fun OverviewLights(card: SensorCard, connection: HaConnection, up: Focu
 }
 
 @Composable
-internal fun NhkTile(modifier: Modifier, onLongClick: () -> Unit) {
+internal fun LiveTile(channel: LiveChannel, modifier: Modifier, onLongClick: () -> Unit) {
     val context = LocalContext.current
-    val banner by produceState<ImageBitmap?>(null, context) {
+    val banner by produceState<ImageBitmap?>(null, context, channel) {
         value = withContext(Dispatchers.IO) {
-            val component = context.packageManager.getLeanbackLaunchIntentForPackage("jp.or.nhk.nhkworld.tv")
+            val component = context.packageManager.getLeanbackLaunchIntentForPackage(channel.packageName)
                 ?.component ?: return@withContext null
-            loadTileImage(context, InstalledApp("NHK", component, true))?.takeIf { it.isBanner }?.bitmap
+            loadTileImage(context, InstalledApp(channel.title, component, true))?.takeIf { it.isBanner }?.bitmap
         }
     }
     Surface(
-        onClick = NhkLive::open,
+        onClick = { LivePlayback.open(channel) },
         onLongClick = onLongClick,
-        modifier = modifier.fillMaxHeight().artworkFocus(banner, Color.White).semantics {
-            contentDescription = "Play NHK World live"
+        modifier = modifier.fillMaxHeight().artworkFocus(banner, Color.White, 4.dp).semantics {
+            contentDescription = "Play ${channel.title} live"
         },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
@@ -1645,7 +1645,7 @@ internal fun NhkTile(modifier: Modifier, onLongClick: () -> Unit) {
             if (image != null) {
                 Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             } else {
-                Text("NHK", style = HomeHeading, color = Color.Black)
+                Text(channel.name, style = HomeHeading, color = Color.Black)
             }
         }
     }

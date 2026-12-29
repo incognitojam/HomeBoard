@@ -105,15 +105,24 @@ class DashboardOverviewTest {
         assertNull(layout(1, """{"type":"tile","entity":"sensor.warm_up"}"""))
     }
 
-    @Test fun livePlaybackOnlyAppearsForTheRecognisedChannel() {
+    @Test fun liveTilesFollowTheConfiguredOrderOncePerKnownChannel() {
         val config = config(5)
         val options = config.getJSONArray("views").getJSONObject(0).getJSONObject("homeboard")
-        fun enabled() = parseDashboard(config)!!.visible(emptyMap()).views.single().overview()!!.nhkLive
-        assertFalse(enabled())
+        fun keys() = parseDashboard(config)!!.visible(emptyMap()).views.single().overview()!!.channelKeys()
+        val actions = keys()
         options.put("live_channel", "other")
-        assertFalse(enabled())
+        assertEquals(actions, keys())
         options.put("live_channel", "nhk_world")
-        assertTrue(enabled())
+        assertEquals(actions.take(2) + "channel:nhk" + actions.drop(2), keys())
+        options.put("live_channel", org.json.JSONArray(listOf("rt", "other", "nhk_world", "rt")))
+        assertEquals(actions.take(2) + listOf("channel:rt", "channel:nhk") + actions.drop(2), keys())
+    }
+
+    @Test fun liveLinksSelectOnlyKnownStreams() {
+        assertEquals(LiveChannel.NHK, LiveChannel.fromLink("homeboard://live/nhk_world"))
+        assertEquals(LiveChannel.RT, LiveChannel.fromLink("homeboard://live/rt"))
+        assertNull(LiveChannel.fromLink("homeboard://live/other"))
+        assertNull(LiveChannel.fromLink("https://example.invalid/rt"))
     }
 
     @Test fun rainMovesWithTheClockAndFallsBackAfterTheShower() {

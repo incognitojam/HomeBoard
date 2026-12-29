@@ -1,4 +1,4 @@
-// Modified for HomeBoard One: show the dashboard above the apps and open NHK World from a link.
+// Modified for HomeBoard One: show the dashboard above the apps and open live channels from links.
 package com.evofactory.homeboard
 
 import android.content.Intent
@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
         haDisplay = prefs.haDisplay
         frigate = prefs.frigate
         // Not when Android restores the launcher with the intent that first started it
-        if (savedInstanceState == null) NhkLive.openFrom(intent)
+        if (savedInstanceState == null) LivePlayback.openFrom(intent)
         setContent {
             val haConnection = rememberHaConnection(haServer, haEntities, haDisplay.dashboards, haDeviceNameChosen)
             var overview by remember { mutableStateOf<DashboardOverview?>(null) }
@@ -412,8 +412,9 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     // Last, to cover any dialog left open
-                    val nhk = NhkLive.session
-                    if (nhk != 0) key(nhk) { NhkPlayer(NhkLive::close) }
+                    LivePlayback.session?.let { session ->
+                        key(session) { LivePlayer(session.channel, LivePlayback::close) }
+                    }
                 }
             }
         }
@@ -533,7 +534,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        NhkLive.openFrom(intent)
+        LivePlayback.openFrom(intent)
     }
 
     override fun onResume() {

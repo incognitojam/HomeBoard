@@ -202,6 +202,8 @@ internal fun AppRow(
     else ScrollBackOnHomePress(listState)
     val installed = remember(apps, hiddenApps) { (apps + hiddenApps).associateBy { it.key } }
     val channels = remember(board) { board?.channelKeys().orEmpty() }
+    val liveTiles = remember(board) { board?.liveChannels.orEmpty().associateBy { it.key } }
+    val actionKeys = remember(channels) { channels - liveTiles.keys }
     val tiles = remember(apps, channels, channelSlots) { mixedTiles(apps.map { it.key }, channels, channelSlots) }
     val focusRequesters = remember { mutableMapOf<String, FocusRequester>() }
 
@@ -363,7 +365,8 @@ internal fun AppRow(
             val app = installed[key]
             val requester = focusRequesters.getOrPut(key) { FocusRequester() }
             val moving = key == movingKey
-            val actionIndex = channels.filterNot { it == LiveChannelKey }.indexOf(key)
+            val live = liveTiles[key]
+            val actionIndex = actionKeys.indexOf(key)
             val longClick = {
                 menuScroll = currentScroll()
                 menuFor = key
@@ -409,8 +412,8 @@ internal fun AppRow(
                 if (app != null) {
                     AppTile(app, moving, key in hiddenKeys, { context.launch(app) }, longClick, cellModifier)
                 } else if (board != null) {
-                    if (key == LiveChannelKey) {
-                        NhkTile(cellModifier.fillMaxSize(), longClick)
+                    if (live != null) {
+                        LiveTile(live, cellModifier.fillMaxSize(), longClick)
                     } else {
                         val card = board.actions
                         val i = actionIndex
@@ -426,7 +429,7 @@ internal fun AppRow(
                 }
                 if (menuFor == key) {
                     ContextMenu(
-                        title = app?.label ?: if (key == LiveChannelKey) "NHK World" else board?.actions?.labels?.get(actionIndex),
+                        title = app?.label ?: live?.title ?: board?.actions?.labels?.get(actionIndex),
                         actions = menuActions(key),
                         onDismiss = {
                             menuFor = null

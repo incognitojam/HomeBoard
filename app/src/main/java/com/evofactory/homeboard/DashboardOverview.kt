@@ -65,7 +65,7 @@ internal class HeatingFocus {
 internal class DashboardOverview(
     val weather: String,
     val rainEntity: String?,
-    val nhkLive: Boolean,
+    val liveChannels: List<LiveChannel>,
     val indoor: List<Reading>,
     val heating: HeatingButton?,
     val summary: Reading?,
@@ -125,7 +125,7 @@ internal fun DashboardView.overview(): DashboardOverview? {
     if (switches.size !in 1..5 || !list.ids.take(switches.size).all(::isHaToggle)) return null
     if (groups["indoor"]?.size != 2 || groups["cost"]?.size != 2 || heating.size > 1 || groups["summary"].orEmpty().size > 1) return null
     return DashboardOverview(
-        weather.singleOrNull() ?: return null, rainEntity, nhkLive, groups.getValue("indoor"), heating.singleOrNull(),
+        weather.singleOrNull() ?: return null, rainEntity, liveChannels, groups.getValue("indoor"), heating.singleOrNull(),
         groups["summary"]?.single(), groups.getValue("cost"),
         groups["notice"].orEmpty(), grid, list,
     )

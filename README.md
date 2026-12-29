@@ -20,11 +20,13 @@ data:
     tag: example_timer
 ```
 
-Popups appear silently for six seconds over other apps, fullscreen NHK playback and Ambient Mode. Returning to the dashboard dismisses them. Messages received there stay silent and never pop up later. Reuse the tag to update a message or send `message: clear_notification` with the same tag to clear it. Passive messages and Home Assistant's general persistent notifications don't pop up. Delivery requires a live connection.
+Popups appear silently for six seconds over other apps, fullscreen live playback and Ambient Mode. Returning to the dashboard dismisses them. Messages received there stay silent and never pop up later. Reuse the tag to update a message or send `message: clear_notification` with the same tag to clear it. Passive messages and Home Assistant's general persistent notifications don't pop up. Delivery requires a live connection.
 
-## HomeBoard One link for NHK World
+## HomeBoard One live channels
 
-`homeboard://live/nhk_world` opens HomeBoard One's fullscreen NHK World player. With Home Assistant's Android TV Remote integration:
+In the combined dashboard view, set `"homeboard": {"layout": "combined", "live_channel": ["nhk_world", "rt"]}` to show both live tiles. For one channel, use a single name such as `"live_channel": "nhk_world"`. HomeBoard One ignores unknown names and duplicates.
+
+The links `homeboard://live/nhk_world` and `homeboard://live/rt` open NHK World and RT in the same fullscreen player. To start a channel with Home Assistant's Android TV Remote integration:
 
 ```yaml
 action: remote.turn_on
