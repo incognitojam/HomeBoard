@@ -38,8 +38,8 @@ internal val OverviewButton = Color(0xFF314459)
 internal val OverviewButtonFocused = Color(0xFF435E79)
 internal val OverviewDetail = HomeBody.copy(fontSize = 14.sp, lineHeight = 18.sp)
 
-internal fun summaryIconColor(entity: HaEntity?): Color {
-    val neutral = OverviewColors.onSurface
+/** The colour a sensor asks for in homeboard_icon_color, or [neutral] when it asks for none */
+internal fun readingIconColor(entity: HaEntity?, neutral: Color = OverviewColors.onSurface): Color {
     if (entity == null || entity.state in setOf("unknown", "unavailable", "")) return neutral
     val color = entity.attributes.optString("homeboard_icon_color")
     return if (color.length == 7 && color.startsWith('#')) haColor(color) ?: neutral else neutral
@@ -48,6 +48,7 @@ internal fun summaryIconColor(entity: HaEntity?): Color {
 internal class Reading(val id: String, val name: String?, val icon: String?) {
     fun value(connection: HaConnection) = connection.entities[id]?.reading ?: "—"
     fun symbol(connection: HaConnection) = icon ?: connection.entities[id]?.icon.orEmpty()
+    fun color(connection: HaConnection, neutral: Color = OverviewColors.onSurface) = readingIconColor(connection.entities[id], neutral)
 }
 
 /** A sensor tile among the indoor readings whose OK runs an action, such as a timed warm-up */
@@ -154,7 +155,7 @@ internal fun Overview(
                             right = entry
                         })
                     } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MdiIcon(board.indoor.first().symbol(connection), size = 24.dp, color = MaterialTheme.colorScheme.onSurface)
+                        MdiIcon(board.indoor.first().symbol(connection), size = 24.dp, color = board.indoor.last().color(connection))
                         Text(board.indoor.joinToString(" · ") { it.value(connection) }, style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -185,7 +186,8 @@ private fun HeatingRow(indoor: List<Reading>, heating: HeatingButton, connection
     val ready = connection.session != null && connection.runningAction == null
     val content = colors.onSurface.copy(alpha = if (ready) 1f else 0.5f)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        IconLines(indoor.first().symbol(connection), indoor.first().value(connection), indoor.last().value(connection), Modifier.weight(1f))
+        // The thermometer takes the thermostat's colour
+        IconLines(indoor.first().symbol(connection), indoor.last().color(connection), indoor.first().value(connection), indoor.last().value(connection), Modifier.weight(1f))
         Surface(
             onClick = { connection.runTap(heating.tapKey, heating.tap, scope, context) },
             modifier = modifier,
@@ -199,7 +201,7 @@ private fun HeatingRow(indoor: List<Reading>, heating: HeatingButton, connection
             border = ClickableSurfaceDefaults.border(focusedBorder = HomeFocusBorder, pressedBorder = HomeFocusBorder),
         ) {
             IconLines(
-                reading.symbol(connection), reading.name ?: connection.entities[reading.id]?.name.orEmpty(),
+                reading.symbol(connection), reading.color(connection), reading.name ?: connection.entities[reading.id]?.name.orEmpty(),
                 if (connection.runningAction == heating.tapKey) "Running…" else reading.value(connection),
                 Modifier.width(HeatingButtonWidth).padding(horizontal = 8.dp, vertical = 4.dp),
             )
@@ -211,9 +213,9 @@ private fun HeatingRow(indoor: List<Reading>, heating: HeatingButton, connection
 private val HeatingButtonWidth = 176.dp
 
 @Composable
-private fun IconLines(symbol: String, first: String, second: String, modifier: Modifier) {
+private fun IconLines(symbol: String, color: Color, first: String, second: String, modifier: Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MdiIcon(symbol, size = 24.dp, color = LocalContentColor.current)
+        MdiIcon(symbol, size = 24.dp, color = color.copy(alpha = LocalContentColor.current.alpha))
         Column {
             Text(first, style = HomeBody, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(second, style = OverviewDetail, color = LocalContentColor.current.copy(alpha = LocalContentColor.current.alpha * 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -246,7 +248,7 @@ private fun NoticeStrip(notices: List<Reading>, connection: HaConnection) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(space),
                         ) {
-                            MdiIcon(notices[i].symbol(connection), size = icon, color = OverviewAccent)
+                            MdiIcon(notices[i].symbol(connection), size = icon, color = notices[i].color(connection, OverviewAccent))
                             Text(labels[i], style = HomeBody, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -299,7 +301,7 @@ private fun CollectionCard(summary: Reading, connection: HaConnection, modifier:
     val value = summary.value(connection)
     val parts = value.split(" · ", ", ", limit = 2)
     Row(modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MdiIcon(summary.symbol(connection), size = 24.dp, color = summaryIconColor(connection.entities[summary.id]))
+        MdiIcon(summary.symbol(connection), size = 24.dp, color = summary.color(connection))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (parts.size == 2) Text(parts.first(), style = HomeHeading, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(parts.last(), style = HomeBody, maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -1342,7 +1342,7 @@ private fun CoverReading(
  * it's on. Selected once in its card, OK switches it; greyed out until connected.
  */
 @Composable
-private fun ToggleRow(connection: HaConnection, id: String, name: String?, modifier: Modifier, icon: String? = null, iconSize: Dp = 20.dp) {
+private fun ToggleRow(connection: HaConnection, id: String, name: String?, modifier: Modifier, icon: String? = null, iconSize: Dp = 20.dp, litIcon: Color? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
@@ -1369,7 +1369,8 @@ private fun ToggleRow(connection: HaConnection, id: String, name: String?, modif
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MdiIcon(icon ?: entity?.icon ?: "", size = iconSize, color = LocalContentColor.current)
+            val content = LocalContentColor.current
+            MdiIcon(icon ?: entity?.icon ?: "", size = iconSize, color = litIcon?.takeIf { on }?.copy(alpha = content.alpha) ?: content)
             Text(
                 name ?: entity?.name ?: id,
                 style = HomeBody,
@@ -1614,7 +1615,7 @@ internal fun OverviewLights(card: SensorCard, connection: HaConnection, up: Focu
                     if (i == 0) this.up = up
                     if (heating != null) left = heating
                 }
-            ToggleRow(connection, card.ids[i], card.labels[i], modifier, card.icons[i], iconSize = 24.dp)
+            ToggleRow(connection, card.ids[i], card.labels[i], modifier, card.icons[i], iconSize = 24.dp, litIcon = SunYellow)
         }
     }
 }

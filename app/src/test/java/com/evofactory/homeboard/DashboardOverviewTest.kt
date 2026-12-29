@@ -5,13 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DashboardOverviewTest {
-    @Test fun summaryColourFollowsTheSensorEvenWhenTheLabelIsUnchanged() {
-        fun color(value: String, state: String = "Next") = summaryIconColor(
+    @Test fun iconColourFollowsTheSensorEvenWhenTheLabelIsUnchanged() {
+        fun color(value: String, state: String = "Next") = readingIconColor(
             HaEntity("sensor.example", state, JSONObject().put("homeboard_icon_color", value))
         )
         assertEquals(haColor("#55cc88"), color("#55CC88"))
         assertEquals(haColor("#eeaa44"), color("#eeaa44"))
-        assertEquals(OverviewColors.onSurface, summaryIconColor(null))
+        assertEquals(OverviewColors.onSurface, readingIconColor(null))
+        assertEquals(OverviewAccent, readingIconColor(null, OverviewAccent))
         for (invalid in listOf("", "#xxxxxx", "#1234", "#ffffffff")) {
             assertEquals(OverviewColors.onSurface, color(invalid))
         }
