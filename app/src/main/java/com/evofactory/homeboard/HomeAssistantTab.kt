@@ -1348,6 +1348,7 @@ private fun ToggleRow(connection: HaConnection, id: String, name: String?, modif
     val colors = MaterialTheme.colorScheme
     val entity = connection.entities[id]
     val on = entity?.state == "on"
+    val offline = entity?.state == "unavailable"
     val ready = connection.session != null
     Surface(
         onClick = { connection.toggle(id, scope, context) },
@@ -1369,16 +1370,18 @@ private fun ToggleRow(connection: HaConnection, id: String, name: String?, modif
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val content = LocalContentColor.current
+            val content = if (offline) colors.onSurface.copy(alpha = 0.5f) else LocalContentColor.current
             MdiIcon(icon ?: entity?.icon ?: "", size = iconSize, color = litIcon?.takeIf { on }?.copy(alpha = content.alpha) ?: content)
             Text(
                 name ?: entity?.name ?: id,
                 style = HomeBody,
+                color = content,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            SwitchMark(on, LocalContentColor.current)
+            if (offline) Text("Offline", style = HomeBody, color = content, maxLines = 1)
+            else SwitchMark(on, content)
         }
     }
 }
