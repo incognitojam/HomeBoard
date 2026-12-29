@@ -49,6 +49,8 @@ internal fun readingIconColor(entity: HaEntity?, neutral: Color = OverviewColors
 
 internal class Reading(val id: String, val name: String?, val icon: String?) {
     fun value(connection: HaConnection) = connection.entities[id]?.reading ?: "—"
+    /** What the sensor asks to be called for now in homeboard_title, such as a room with its temperature */
+    fun title(connection: HaConnection) = (connection.entities[id]?.attributes?.opt("homeboard_title") as? String)?.ifBlank { null }
     fun symbol(connection: HaConnection) = icon ?: connection.entities[id]?.icon.orEmpty()
     fun color(connection: HaConnection, neutral: Color = OverviewColors.onSurface) = readingIconColor(connection.entities[id], neutral)
 }
@@ -189,8 +191,11 @@ private fun HeatingRow(indoor: List<Reading>, heating: HeatingButton, connection
     val ready = connection.looksReady && connection.runningAction == null
     val content = colors.onSurface.copy(alpha = if (ready) 1f else 0.5f)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        // The thermometer takes the thermostat's colour
-        IconLines(indoor.first().symbol(connection), indoor.last().color(connection), indoor.first().value(connection), indoor.last().value(connection), Modifier.weight(1f))
+        // The thermometer takes the thermostat's colour, and its title if it has one
+        IconLines(
+            indoor.first().symbol(connection), indoor.last().color(connection),
+            indoor.last().title(connection) ?: indoor.first().value(connection), indoor.last().value(connection), Modifier.weight(1f),
+        )
         Surface(
             onClick = { connection.runTap(heating.tapKey, heating.tap, scope, context) },
             modifier = modifier,
@@ -204,7 +209,8 @@ private fun HeatingRow(indoor: List<Reading>, heating: HeatingButton, connection
             border = ClickableSurfaceDefaults.border(focusedBorder = HomeFocusBorder, pressedBorder = HomeFocusBorder),
         ) {
             IconLines(
-                reading.symbol(connection), reading.color(connection), reading.name ?: connection.entities[reading.id]?.name.orEmpty(),
+                reading.symbol(connection), reading.color(connection),
+                reading.title(connection) ?: reading.name ?: connection.entities[reading.id]?.name.orEmpty(),
                 if (connection.runningAction == heating.tapKey) "Running…" else reading.value(connection),
                 Modifier.width(HeatingButtonWidth).padding(horizontal = 8.dp, vertical = 4.dp),
             )

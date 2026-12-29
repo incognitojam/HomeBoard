@@ -21,6 +21,18 @@ class DashboardOverviewTest {
         }
     }
 
+    @Test fun aSensorCanChangeItsTitleWithItsReading() {
+        val connection = HaConnection()
+        val reading = Reading("sensor.example", "Tile name", null)
+        fun title(attributes: String): String? {
+            connection.entities["sensor.example"] = HaEntity("sensor.example", "Off", JSONObject(attributes))
+            return reading.title(connection)
+        }
+        assertNull(reading.title(connection))
+        assertEquals("Room 19°C", title("""{"homeboard_title":"Room 19°C"}"""))
+        for (none in listOf("{}", """{"homeboard_title":null}""", """{"homeboard_title":" "}""", """{"homeboard_title":19}""")) assertNull(title(none))
+    }
+
     @Test fun sharedCostDateRequiresBothReadingsToAgree() {
         assertEquals("Wednesday", sharedCostDay(listOf("£3.20 · Wed", "£0.75 · Wed")))
         assertEquals("9 Mar", sharedCostDay(listOf("£3.20 · 9 Mar", "£0.75 · 9 Mar")))
