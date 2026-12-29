@@ -1,5 +1,6 @@
 package com.evofactory.homeboard
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -11,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -259,13 +261,15 @@ private fun NoticeStrip(notices: List<Reading>, connection: HaConnection) {
     }
 }
 
+private fun energyIcon(symbol: String): Pair<Int?, Color> = when (symbol.substringAfter(':')) {
+    "flash" -> R.drawable.ic_energy_bolt to SunYellow
+    "fire", "gas-burner", "meter-gas" -> R.drawable.ic_gas_flame to Color(0xFF82D5FF)
+    else -> null to Color(0xFFFFAD77)
+}
+
 @Composable
-private fun EnergyIcon(symbol: String) {
-    val (drawable, tint) = when (symbol.substringAfter(':')) {
-        "flash" -> R.drawable.ic_energy_bolt to SunYellow
-        "fire", "gas-burner", "meter-gas" -> R.drawable.ic_gas_flame to Color(0xFF82D5FF)
-        else -> return MdiIcon(symbol, size = 26.dp, color = Color(0xFFFFAD77))
-    }
+private fun EnergyIcon(symbol: String, drawable: Int?, tint: Color) {
+    if (drawable == null) return MdiIcon(symbol, size = 26.dp, color = tint)
     Icon(
         painterResource(drawable), contentDescription = null, tint = tint,
         modifier = Modifier.size(32.dp).background(tint.copy(alpha = 0.15f), CircleShape).padding(5.dp),
@@ -283,20 +287,54 @@ private fun EnergyCard(costs: List<Reading>, connection: HaConnection, modifier:
             if (day != null) Text(day, style = OverviewDetail, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // The heading stays level with the other cards' when this one is tall
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.SpaceEvenly) {
-            costs.forEachIndexed { index, cost ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    EnergyIcon(cost.symbol(connection))
-                    val label = cost.name ?: connection.entities[cost.id]?.name.orEmpty()
-                    val date = values[index].substringAfterLast(" · ", "")
-                    Column(Modifier.weight(1f)) {
-                        Text(label, style = HomeBody, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (day == null && date.isNotBlank()) Text(date, style = OverviewDetail, color = dim, maxLines = 1)
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val charts = costs.map { cost -> if (maxHeight >= 150.dp) dayCosts(connection.entities[cost.id]) else null }
+            // One scale, so a taller bar always cost more
+            val peak = charts.filterNotNull().maxOfOrNull { it.max() }
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
+                costs.forEachIndexed { index, cost ->
+                    val (icon, tint) = energyIcon(cost.symbol(connection))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            EnergyIcon(cost.symbol(connection), icon, tint)
+                            val label = cost.name ?: connection.entities[cost.id]?.name.orEmpty()
+                            val date = values[index].substringAfterLast(" · ", "")
+                            Column(Modifier.weight(1f)) {
+                                Text(label, style = HomeBody, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (day == null && date.isNotBlank()) Text(date, style = OverviewDetail, color = dim, maxLines = 1)
+                            }
+                            Text(values[index].substringBeforeLast(" · "), style = HomeHeading, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        charts[index]?.let { DayChart(it, checkNotNull(peak), tint) }
                     }
-                    Text(values[index].substringBeforeLast(" · "), style = HomeHeading, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (peak != null) Row {
+                    for (time in listOf("00:00", "06:00", "12:00", "18:00")) Text(time, Modifier.weight(1f), style = OverviewDetail, color = dim, maxLines = 1)
                 }
             }
         }
+    }
+}
+
+/** A day's cost by half hour, from midnight, when the sensor lists it in homeboard_half_hours */
+internal fun dayCosts(entity: HaEntity?): List<Double>? {
+    val list = entity?.attributes?.optJSONArray("homeboard_half_hours") ?: return null
+    // Two more or fewer when the clocks change
+    if (list.length() !in 46..50) return null
+    val costs = List(list.length()) { i -> list.optDouble(i).takeIf { it.isFinite() && it >= 0 } ?: return null }
+    return costs.takeIf { it.max() > 0 }
+}
+
+@Composable
+private fun DayChart(costs: List<Double>, peak: Double, color: Color) {
+    val baseline = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+    Canvas(Modifier.fillMaxWidth().height(30.dp)) {
+        val step = size.width / costs.size
+        costs.forEachIndexed { i, cost ->
+            val x = step * (i + 0.5f)
+            drawLine(color, Offset(x, size.height), Offset(x, size.height * (1 - cost / peak).toFloat()), step * 0.75f)
+        }
+        drawLine(baseline, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
     }
 }
 

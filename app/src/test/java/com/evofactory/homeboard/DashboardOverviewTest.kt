@@ -161,6 +161,19 @@ class DashboardOverviewTest {
         assertEquals(5, full.switches.buttons(full.switches.parts.first(), emptyMap()).size)
     }
 
+    @Test fun halfHourlyCostsNeedAWholeDayOfNumbers() {
+        fun costs(json: String) = dayCosts(HaEntity("sensor.cost_1", "£1.20 · Mon", JSONObject("""{"homeboard_half_hours":$json}""")))
+        fun list(count: Int, last: String = "0.05") = (List(count - 1) { "0.02" } + last).toString()
+        // 46 or 50 when the clocks change
+        for (count in listOf(46, 48, 50)) assertEquals(count, costs(list(count))?.size)
+        assertEquals(0.05, costs(list(48))!!.last(), 0.0)
+        for (bad in listOf("[]", list(24), list(45), list(51), list(48, "null"), list(48, "-0.01"), list(48, "\"unknown\""), "\"${list(48)}\"", "null", List(48) { 0 }.toString())) {
+            assertNull(bad, costs(bad))
+        }
+        assertNull(dayCosts(HaEntity("sensor.cost_1", "£1.20 · Mon", JSONObject())))
+        assertNull(dayCosts(null))
+    }
+
     @Test fun theSummaryCanBeHiddenWithoutLosingTheLayout() {
         val config = config(5)
         val cards = config.getJSONArray("views").getJSONObject(0).getJSONArray("sections").getJSONObject(2).getJSONArray("cards")
