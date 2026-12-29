@@ -78,6 +78,35 @@ class DashboardOverviewTest {
         assertNull(parseDashboard(config(6))!!.views.single().overview())
     }
 
+    @Test fun theNextStartOpensOnTheSavedLayoutAndReadings() {
+        val config = config(5)
+        val before = HaConnection()
+        before.setDashboard("tv", parseDashboard(config))
+        fun put(id: String, state: String, attributes: String = "{}", area: String? = null) {
+            before.entities[id] = HaEntity(id, state, JSONObject(attributes), area?.let { "Named" }, area)
+        }
+        put("sensor.cost_1", "3.20", """{"homeboard_half_hours":[0.1,0.25],"friendly_name":"Cost"}""")
+        put("sensor.notice_2", "On", area = "Room")
+        put("sensor.notice_3", "idle")
+        val hour = JSONObject("""{"datetime":"2030-01-02T15:00:00+00:00","condition":"rainy","temperature":4.5}""")
+        before.hourly["weather.example"] = listOf(HaForecast(hour))
+
+        val text = savedDashboards(mapOf("tv" to config), before.entities, before.hourly, before.daily).toString()
+        val next = HaConnection()
+        assertNull(next.overview(HaDisplay("tv")))
+        next.restore(JSONObject(text))
+
+        val layout = next.overview(HaDisplay("tv"))!!
+        assertEquals(before.overview(HaDisplay("tv"))!!.channelKeys(), layout.channelKeys())
+        assertEquals(listOf("sensor.notice_2"), layout.notices.map { it.id })
+        assertEquals("Room", next.entities["sensor.notice_2"]?.area)
+        assertEquals("Named", next.entities["sensor.notice_2"]?.entityName)
+        assertNull(next.entities["sensor.notice_3"]?.entityName)
+        assertEquals(0.25, next.entities["sensor.cost_1"]!!.attributes.getJSONArray("homeboard_half_hours").getDouble(1), 0.0)
+        assertEquals(before.hourly.getValue("weather.example").single().time, next.hourly.getValue("weather.example").single().time)
+        assertNull(next.overview(HaDisplay("other")))
+    }
+
     @Test fun oneSensorWithAnActionCanJoinTheIndoorReadings() {
         val button = """{"type":"tile","entity":"sensor.warm_up","name":"Warm up","icon":"mdi:heating-coil",
             "tap_action":{"action":"perform-action","perform_action":"script.warm_up"}}"""

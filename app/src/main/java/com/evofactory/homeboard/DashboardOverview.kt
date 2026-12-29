@@ -186,7 +186,7 @@ private fun HeatingRow(indoor: List<Reading>, heating: HeatingButton, connection
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     val reading = heating.reading
-    val ready = connection.session != null && connection.runningAction == null
+    val ready = connection.looksReady && connection.runningAction == null
     val content = colors.onSurface.copy(alpha = if (ready) 1f else 0.5f)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         // The thermometer takes the thermostat's colour

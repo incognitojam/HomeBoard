@@ -373,6 +373,8 @@ internal fun HaAssistantTab(
                 Overview(overview, connection, cardsUp, overviewEntry, heatingFocus, Modifier.fillMaxSize().padding(horizontal = inset))
                 return@BoxWithConstraints
             }
+            // The launcher may have started on last time's
+            LaunchedEffect(Unit) { onOverviewChange(null) }
             // Into the margin below, unless over the status line or at the screen's edge already
             val peekBelow = if (message == null && !toScreenEdge) CardPeek else 0.dp
             val bottom = CardsBottom(
@@ -1349,7 +1351,7 @@ private fun ToggleRow(connection: HaConnection, id: String, name: String?, modif
     val entity = connection.entities[id]
     val on = entity?.state == "on"
     val offline = entity?.state == "unavailable"
-    val ready = connection.session != null
+    val ready = connection.looksReady
     Surface(
         onClick = { connection.toggle(id, scope, context) },
         // As wide as the card's padding allows, so its icon and text line up with the sensors' above and below
@@ -1525,7 +1527,7 @@ internal fun ActionButton(
     val entity = connection.entities[id]
     val actionKey = if (tap == null) id else tapKey ?: id
     val domainIcon = defaultHaIcon(if (isTapKey(id)) tap?.domain.orEmpty() else id.substringBefore('.'), null, "")
-    val ready = connection.session != null && connection.runningAction == null
+    val ready = connection.looksReady && connection.runningAction == null
     // Lit as a switch that's on while its entity is on (Home Assistant colours its icon then)
     val lit = tap?.lightsWhenOn == true && entity != null && haIsActive(entity.state)
     val content = if (lit) SwitchKnob else colors.onSurface

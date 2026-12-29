@@ -1,4 +1,4 @@
-// Modified for HomeBoard One: format monetary readings for the TV.
+// Modified for HomeBoard One: format monetary readings for the TV and keep forecasts as received.
 package com.evofactory.homeboard
 
 import java.io.IOException
@@ -310,7 +310,7 @@ private fun formatTimestamp(state: String): String? {
 }
 
 /** One step of a weather forecast: an hour or a day */
-class HaForecast(json: JSONObject) {
+class HaForecast(internal val json: JSONObject) {
     /** When it starts; null if Home Assistant gave no time this app understands */
     val time: ZonedDateTime? = json.string("datetime")?.let {
         try {
@@ -540,8 +540,12 @@ class HaSession internal constructor(private val socket: WebSocket, val baseUrl:
      */
     suspend fun followEntities(entityIds: List<String>, entities: MutableMap<String, HaEntity>) {
         val registry = registry()
+        var first = true
         subscribe("subscribe_entities", { put("entity_ids", JSONArray(entityIds)) }) { event ->
             event.optJSONObject("a")?.let { added ->
+                // The first has every entity there is: any other kept from last time is gone
+                if (first) entities.keys.retainAll(added.keys().asSequence().toSet())
+                first = false
                 for (id in added.keys()) {
                     val state = added.getJSONObject(id)
                     entities[id] = HaEntity(

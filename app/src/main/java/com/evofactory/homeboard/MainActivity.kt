@@ -112,7 +112,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) LivePlayback.openFrom(intent)
         setContent {
             val haConnection = rememberHaConnection(haServer, haEntities, haDisplay.dashboards, haDeviceNameChosen)
-            var overview by remember { mutableStateOf<DashboardOverview?>(null) }
+            var overview by remember { mutableStateOf(haConnection.overview(haDisplay)) }
             var channelSlots by remember { mutableStateOf(prefs.channelSlots) }
             val combined = overview != null
             MaterialTheme(colorScheme = if (combined) OverviewColors else AppColorScheme) {

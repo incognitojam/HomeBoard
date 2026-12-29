@@ -1,4 +1,4 @@
-// Modified for HomeBoard One: align sensor names and values with dashboard type.
+// Modified for HomeBoard One: align sensor names and values with dashboard type and start from the saved dashboards.
 package com.evofactory.homeboard
 
 import android.content.Context
@@ -208,6 +208,9 @@ class HaConnection {
     var status by mutableStateOf(HaStatus.Connecting)
         internal set
 
+    /** Off only once connecting fails: buttons don't dim each time the launcher opens. Pressed before then, they say it's still connecting. */
+    internal val looksReady get() = status == HaStatus.Connecting || status == HaStatus.Connected
+
     /** Says why OK did nothing: what's on screen is only the last known state */
     private fun notConnected(context: Context) {
         val why = problem?.let { ": $it" } ?: if (status == HaStatus.Connecting) ": still connecting" else ""
@@ -236,9 +239,9 @@ fun rememberHaConnection(server: HaServer, entityIds: List<String>, dashboards: 
     // Only one socket can own the TV's local push channel. The dashboard still
     // follows the activity lifecycle when the popup service owns that channel.
     val background = HaPopupService.status
-    val connection = remember(server) { HaConnection() }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val context = LocalContext.current
+    val connection = remember(server) { HaConnection().also { DashboardCache.restore(context, server, it) } }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     LaunchedEffect(connection, entityIds, dashboards, deviceName, background) {
         connection.keepDashboards(dashboards)
@@ -255,7 +258,8 @@ fun rememberHaConnection(server: HaServer, entityIds: List<String>, dashboards: 
                         val saved = CompletableDeferred<Unit>()
                         // Followed first, so a save while reading isn't missed
                         if (dashboards.isNotEmpty()) followDashboardEdits(dashboards.map(::dashboardUrlPath).toSet()) { saved.complete(Unit) }
-                        val boards = dashboards.map { key -> parseDashboard(dashboardConfig(dashboardUrlPath(key))) }
+                        val configs = dashboards.map { key -> dashboardConfig(dashboardUrlPath(key)) }
+                        val boards = configs.map(::parseDashboard)
                         dashboards.forEachIndexed { index, key -> connection.setDashboard(key, boards[index]) }
                         val followed = (entityIds + boards.flatMap { it?.entityIds.orEmpty() }).distinct()
                         // None, for the Alerts tab only: Home Assistant takes an empty list as all of them
@@ -277,6 +281,10 @@ fun rememberHaConnection(server: HaServer, entityIds: List<String>, dashboards: 
                             saved.await()
                             reload = true
                         } finally {
+                            // Not from the screensaver, which follows less
+                            if (notifications && dashboards.isNotEmpty()) {
+                                DashboardCache.save(context, server, dashboards.zip(configs).mapNotNull { (key, config) -> config?.let { key to it } }.toMap(), connection)
+                            }
                             connection.session = null
                             connection.connectedAt = null
                             if (background == null) connection.localPush.pushConnected = false
