@@ -14,9 +14,11 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,6 +33,7 @@ import androidx.tv.material3.Text
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.roundToInt
 
 internal val OverviewColors = AppColorScheme.copy(
     surface = Color(0xFF132234), surfaceVariant = Color(0xFF223346),
@@ -315,7 +318,9 @@ private fun EnergyCard(costs: List<Reading>, connection: HaConnection, modifier:
                         charts[index]?.let { DayChart(it, checkNotNull(peak), tint) }
                     }
                 }
-                charts.firstNotNullOfOrNull { it }?.let { HourLabels(it.size, dim) }
+                charts.firstNotNullOfOrNull { it }?.let { day ->
+                    AxisLabels(day.size, listOf(0 to "00") + listOf(6, 12, 18, 24).map { halfHours(it, day.size) to "%02d".format(it) })
+                }
             }
         }
     }
@@ -335,33 +340,60 @@ internal fun halfHours(hour: Int, count: Int) = count - (24 - hour) * 2
 
 @Composable
 private fun DayChart(costs: List<Double>, peak: Double, color: Color) {
-    val axis = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-    Canvas(Modifier.fillMaxWidth().height(36.dp)) {
-        val line = 1.dp.toPx()
-        val base = 30.dp.toPx()
+    val axis = MaterialTheme.colorScheme.onSurfaceVariant
+    val measurer = rememberTextMeasurer()
+    val mark = scaleMark(peak)
+    Canvas(Modifier.fillMaxWidth().height(30.dp + TickRoom)) {
+        val base = size.height - TickRoom.toPx()
         val step = size.width / costs.size
+        if (mark != null) {
+            val y = base * (1 - mark / peak).toFloat()
+            drawLine(axis, Offset(0f, y), Offset(size.width, y), 1.dp.toPx(), alpha = 0.3f)
+            val text = measurer.measure(if (mark < 1) "${(mark * 100).roundToInt()}p" else "£${mark.roundToInt()}", OverviewDetail.copy(fontSize = 12.sp, lineHeight = 14.sp))
+            // At whichever end the columns leave room for it, the night first
+            val columns = (text.size.width / step).toInt() + 1
+            val x = when {
+                costs.take(columns).max() <= mark -> 0f
+                costs.takeLast(columns).max() <= mark -> size.width - text.size.width
+                else -> null
+            }
+            if (x != null) drawText(text, axis, Offset(x, y - text.size.height))
+        }
         costs.forEachIndexed { i, cost ->
             val x = step * (i + 0.5f)
             drawLine(color, Offset(x, base), Offset(x, base * (1 - cost / peak).toFloat()), step * 0.75f)
         }
-        drawLine(axis, Offset(0f, base), Offset(size.width, base), line)
-        // A tick each hour, so two columns between ticks, and a longer one every six
+        // A tick each hour, so two columns between ticks
         val long = listOf(0) + listOf(6, 12, 18, 24).map { halfHours(it, costs.size) }
-        for (i in 0..costs.size step 2) {
-            val x = (step * i).coerceIn(line / 2, size.width - line / 2)
-            drawLine(axis, Offset(x, base), Offset(x, base + (if (i in long) 6.dp else 3.dp).toPx()), line)
-        }
+        drawAxis(axis, costs.size, 2) { it in long }
     }
 }
 
-/** Every sixth hour under its tick, the first and last kept inside the chart */
+/** The largest round amount that leaves the top half of a chart reaching [peak] for its label */
+internal fun scaleMark(peak: Double) = listOf(5.0, 2.0, 1.0, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01).firstOrNull { it <= peak / 2 }
+
+internal val TickRoom = 6.dp
+
+/** A line [TickRoom] above the bottom, with a tick below it at every [every]th of [count] columns */
+internal fun DrawScope.drawAxis(color: Color, count: Int, every: Int, long: (Int) -> Boolean) {
+    val line = 1.dp.toPx()
+    val base = size.height - TickRoom.toPx()
+    drawLine(color, Offset(0f, base), Offset(size.width, base), line, alpha = 0.5f)
+    for (i in 0..count step every) {
+        val x = (size.width * i / count).coerceIn(line / 2, size.width - line / 2)
+        drawLine(color, Offset(x, base), Offset(x, base + (if (long(i)) TickRoom else TickRoom / 2).toPx()), line, alpha = 0.5f)
+    }
+}
+
+/** Labels centred under their ticks, except at either end, where they stay inside the chart */
 @Composable
-private fun HourLabels(count: Int, color: Color) = Row {
-    @Composable fun label(hour: String, width: Int, align: TextAlign) =
-        Text(hour, Modifier.weight(width.toFloat()), style = OverviewDetail, color = color, maxLines = 1, textAlign = align)
-    label("00", halfHours(3, count), TextAlign.Start)
-    for (hour in listOf("06", "12", "18")) label(hour, 12, TextAlign.Center)
-    label("24", 6, TextAlign.End)
+internal fun AxisLabels(count: Int, labels: List<Pair<Int, String>>) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val width = 48.dp
+    for ((at, text) in labels) Text(
+        text, Modifier.offset(x = (maxWidth * at / count - width / 2).coerceIn(0.dp, maxWidth - width)).width(width),
+        style = OverviewDetail, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+        textAlign = when (at) { 0 -> TextAlign.Start; count -> TextAlign.End; else -> TextAlign.Center },
+    )
 }
 
 @Composable

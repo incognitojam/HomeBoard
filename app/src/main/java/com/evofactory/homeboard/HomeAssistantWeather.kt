@@ -230,26 +230,24 @@ internal fun minuteRain(sensor: HaEntity?, now: Instant): MinuteRain? {
 
 @Composable
 private fun RainChart(rain: MinuteRain) {
-    val baseline = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(28.dp)) {
-            val step = size.width / rain.rates.size
+    val axis = MaterialTheme.colorScheme.onSurfaceVariant
+    val minutes = rain.rates.size
+    Column {
+        Canvas(Modifier.fillMaxWidth().height(28.dp + TickRoom)) {
+            val base = size.height - TickRoom.toPx()
+            val step = size.width / minutes
             val scale = maxOf(4.0, rain.rates.max())
-            drawLine(baseline, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
             rain.rates.forEachIndexed { i, rate ->
                 if (rate > 0) {
                     val x = step * (i + 0.5f)
-                    val height = maxOf(3.dp.toPx(), (size.height * rate / scale).toFloat())
+                    val height = maxOf(3.dp.toPx(), (base * rate / scale).toFloat())
                     drawLine(RainBlue.copy(alpha = 0.4f + 0.6f * rain.chances[i].toFloat()),
-                        Offset(x, size.height), Offset(x, size.height - height), step * 0.85f)
+                        Offset(x, base), Offset(x, base - height), step * 0.85f)
                 }
             }
+            drawAxis(axis, minutes, 5) { it % 15 == 0 }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            repeat(5) { i ->
-                Text(if (i == 0) "Now" else "+${(rain.rates.size * i / 4f).roundToInt()}m", style = OverviewDetail)
-            }
-        }
+        AxisLabels(minutes, listOf(0 to "Now") + listOf(15, 30, 45).map { it to "+${it}m" })
     }
 }
 
