@@ -329,8 +329,8 @@ private fun EnergyCard(costs: List<Reading>, connection: HaConnection, modifier:
         // The heading stays level with the other cards' when this one is tall
         BoxWithConstraints(Modifier.weight(1f)) {
             val charts = costs.map { cost -> if (maxHeight >= 150.dp) dayCosts(connection.entities[cost.id]) else null }
-            // One scale, so a taller bar always cost more
-            val peak = charts.filterNotNull().maxOfOrNull { it.max() }
+            // One scale, so a taller bar always cost more, even with nothing to show on it
+            val peak = charts.filterNotNull().maxOfOrNull { it.max() }?.coerceAtLeast(0.01)
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
                 costs.forEachIndexed { index, cost ->
                     val (icon, tint) = energyIcon(cost.symbol(connection))
@@ -357,7 +357,7 @@ private fun EnergyCard(costs: List<Reading>, connection: HaConnection, modifier:
 }
 
 /** A day's cost by half hour, from midnight, when the sensor lists it in homeboard_half_hours */
-internal fun dayCosts(entity: HaEntity?) = halfHourCosts(entity?.attributes?.optJSONArray("homeboard_half_hours"))?.takeIf { it.max() > 0 }
+internal fun dayCosts(entity: HaEntity?) = halfHourCosts(entity?.attributes?.optJSONArray("homeboard_half_hours"))
 
 internal fun halfHourCosts(list: JSONArray?): List<Double>? {
     if (list == null) return null

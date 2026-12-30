@@ -18,8 +18,8 @@ android {
         applicationId = "io.github.incognitojam.homeboard"
         minSdk = 28 // Android 9
         targetSdk = 36
-        versionCode = 90
-        versionName = "1.3.0-one.45"
+        versionCode = 91
+        versionName = "1.3.0-one.46"
         buildConfigField("long", "BUILD_TIME", "${System.currentTimeMillis()}L")
     }
 
