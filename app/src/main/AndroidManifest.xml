@@ -101,6 +101,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="homeboard" android:host="live" android:path="/nhk_world" />
                 <data android:scheme="homeboard" android:host="live" android:path="/rt" />
+                <data android:scheme="homeboard" android:host="live" android:path="/sky_news" />
+                <data android:scheme="homeboard" android:host="live" android:path="/gb_news" />
             </intent-filter>
         </activity>
 

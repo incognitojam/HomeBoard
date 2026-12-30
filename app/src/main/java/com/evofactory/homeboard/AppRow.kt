@@ -428,7 +428,7 @@ internal fun AppRow(
                         val i = actionIndex
                         ActionButton(connection, card.ids[i], card.labels[i], false, cellModifier.fillMaxSize(),
                             card.taps[i], "${card.key}:$i", tile = true, onLongClick = longClick,
-                            icon = card.icons[i], artwork = card.images[i])
+                            icon = card.icons[i], artwork = card.images[i], live = card.live[i])
                     }
                 }
                 if (moving) {

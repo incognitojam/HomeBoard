@@ -161,9 +161,24 @@ class DashboardOverviewTest {
         assertEquals(actions.take(2) + listOf("channel:rt", "channel:nhk") + actions.drop(2), keys())
     }
 
+    @Test fun anActionTileCanNameAStreamWithoutLosingItsAction() {
+        fun actions(live: String): SensorCard {
+            val tile = """"entity":"script.demo_2""""
+            val config = JSONObject(config(5).toString().replace(tile, """$tile,"homeboard_live":"$live""""))
+            return parseDashboard(config)!!.views.single().overview()!!.actions
+        }
+        val plain = actions("other")
+        assertEquals(emptyMap<Int, LiveChannel>(), plain.live)
+        val live = actions("sky_news")
+        assertEquals(mapOf(1 to LiveChannel.SKY), live.live)
+        assertEquals("demo_2", live.taps[1]?.service)
+        assertEquals(plain.ids, live.ids)
+    }
+
     @Test fun liveLinksSelectOnlyKnownStreams() {
         assertEquals(LiveChannel.NHK, LiveChannel.fromLink("homeboard://live/nhk_world"))
         assertEquals(LiveChannel.RT, LiveChannel.fromLink("homeboard://live/rt"))
+        assertEquals(LiveChannel.SKY, LiveChannel.fromLink("homeboard://live/sky_news"))
         assertNull(LiveChannel.fromLink("homeboard://live/other"))
         assertNull(LiveChannel.fromLink("https://example.invalid/rt"))
     }

@@ -139,7 +139,7 @@ fun parseDashboard(config: JSONObject?, states: Map<String, String?>? = null): H
         DashboardView(
             view.string("path") ?: "$index", title, view.string("icon"), cards.cards,
             combined = options?.string("layout") == "combined",
-            liveChannels = channels.mapNotNull { id -> LiveChannel.entries.firstOrNull { it.id == id } }.distinct(),
+            liveChannels = channels.mapNotNull(LiveChannel::of).distinct(),
             rainEntity = options?.string("rain_entity")?.takeIf { it.startsWith("sensor.") },
             energyEntity = options?.string("energy_entity")?.takeIf { it.startsWith("sensor.") },
             gasEntity = options?.string("gas_entity")?.takeIf { it.startsWith("sensor.") },
@@ -166,6 +166,7 @@ private class CardBuilder(
     private val labels = mutableMapOf<Int, String>()
     private val images = mutableMapOf<Int, String>()
     private val roles = mutableMapOf<Int, String>()
+    private val live = mutableMapOf<Int, LiveChannel>()
     private val icons = mutableMapOf<Int, String>()
     private val taps = mutableMapOf<Int, HaTap>()
     private val splits = mutableMapOf<Int, CardTitle>()
@@ -208,7 +209,7 @@ private class CardBuilder(
             cards += SensorCard(
                 "$prefix-$block", title?.text.orEmpty(), ids.toList(), subtitles.filterKeys { it < ids.size }, gauges.toMap(), graphs.toMap(),
                 titleIcon = title?.icon, titleSmall = title?.small == true, trends = trends.toMap(), presets = presets.toMap(), labels = labels.toMap(), taps = taps.toMap(),
-                images = images.toMap(), roles = roles.toMap(), icons = icons.toMap(), splits = splits.filterKeys { it < ids.size },
+                images = images.toMap(), roles = roles.toMap(), live = live.toMap(), icons = icons.toMap(), splits = splits.filterKeys { it < ids.size },
             )
         }
         block++
@@ -222,6 +223,7 @@ private class CardBuilder(
         labels.clear()
         images.clear()
         roles.clear()
+        live.clear()
         icons.clear()
         taps.clear()
         splits.clear()
@@ -287,6 +289,7 @@ private class CardBuilder(
                 }
                 card.string("homeboard_image")?.takeIf { it.length <= 128 * 1024 }?.let { images[place] = it }
                 card.string("homeboard_role")?.let { roles[place] = it }
+                LiveChannel.of(card.opt("homeboard_live"))?.let { live[place] = it }
                 // The presets its climate-preset-modes feature lists: without a list, all of the entity's show
                 val presetFeature = card.optJSONArray("features").objects().firstOrNull { it.string("type") == "climate-preset-modes" }
                 val presetList = presetFeature?.optJSONArray("preset_modes")?.items()?.filterIsInstance<String>().orEmpty()

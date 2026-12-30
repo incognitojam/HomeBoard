@@ -409,7 +409,7 @@ class MainActivity : ComponentActivity() {
                     }
                     // Last, to cover any dialog left open
                     LivePlayback.session?.let { session ->
-                        key(session) { LivePlayer(session.channel, LivePlayback::close) }
+                        key(session) { LivePlayer(session, LivePlayback::close) }
                     }
                 }
             }

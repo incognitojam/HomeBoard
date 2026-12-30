@@ -22,6 +22,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.util.Consumer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -31,25 +32,34 @@ import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 
 enum class LiveChannel(val id: String, val key: String, val title: String, val packageName: String, val stream: String) {
     NHK("nhk_world", "channel:nhk", "NHK World", "jp.or.nhk.nhkworld.tv", "https://masterpl.hls.nhkworld.jp/hls/w/live/master.m3u8"),
-    RT("rt", "channel:rt", "RT", "com.rt.tv", "https://rt-glb.rttv.com/live/rtnews/playlist.m3u8");
+    RT("rt", "channel:rt", "RT", "com.rt.tv", "https://rt-glb.rttv.com/live/rtnews/playlist.m3u8"),
+    // The one https://news.sky.com/watch-live falls back to
+    SKY("sky_news", "channel:sky", "Sky News", "com.sky.news.androidtv", "https://linear901-oo-hls0-prd-gtm.delivery.skycdp.com/17501/sde-fast-skynews/master.m3u8"),
+    GB("gb_news", "channel:gb", "GB News", "uk.gbnews.app", "https://live-gbnews.simplestreamcdn.com/s3/gbnews_subs/index.m3u8");
 
     companion object {
+        fun of(id: Any?) = entries.firstOrNull { it.id == id }
         fun fromLink(link: String?) = entries.firstOrNull { link == "homeboard://live/${it.id}" }
     }
 }
 
+/** How long a stream may take to start before its backup runs instead */
+private const val START_LIMIT_MS = 15_000L
+
 internal object LivePlayback {
     // A fresh session restarts playback even when the same link opens again.
-    class Session(val channel: LiveChannel)
+    class Session(val channel: LiveChannel, val backup: ((CoroutineScope) -> Unit)?)
     var session by mutableStateOf<Session?>(null)
         private set
 
-    fun open(channel: LiveChannel) {
-        session = Session(channel)
+    /** [backup] runs instead when the stream doesn't start, or stops for good: by then what opened it may be gone, so it's given a scope */
+    fun open(channel: LiveChannel, backup: ((CoroutineScope) -> Unit)? = null) {
+        session = Session(channel, backup)
     }
 
     fun close() {
@@ -57,13 +67,13 @@ internal object LivePlayback {
     }
 
     fun openFrom(intent: Intent) {
-        if (intent.action == Intent.ACTION_VIEW) LiveChannel.fromLink(intent.dataString)?.let(::open)
+        if (intent.action == Intent.ACTION_VIEW) LiveChannel.fromLink(intent.dataString)?.let { open(it) }
     }
 }
 
 @OptIn(UnstableApi::class)
 @Composable
-internal fun LivePlayer(channel: LiveChannel, onClose: () -> Unit) {
+internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
     val activity = LocalActivity.current as ComponentActivity
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var status by remember { mutableStateOf<String?>("Connecting…") }
@@ -72,6 +82,21 @@ internal fun LivePlayer(channel: LiveChannel, onClose: () -> Unit) {
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { onClose() }
     var playing by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
+    var started by remember { mutableStateOf(false) }
+    fun giveUp(why: String = "Unavailable · Back to close") {
+        // Closed already, by the user or by an earlier failure
+        if (LivePlayback.session !== session) return
+        if (session.backup == null) status = why
+        else {
+            onClose()
+            session.backup.invoke(activity.lifecycleScope)
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (session.backup == null) return@LaunchedEffect
+        delay(START_LIMIT_MS)
+        if (!started) giveUp()
+    }
     LaunchedEffect(retry) {
         if (retry > 0) {
             delay(2000L * retry)
@@ -98,8 +123,11 @@ internal fun LivePlayer(channel: LiveChannel, onClose: () -> Unit) {
                 }
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == Player.STATE_BUFFERING) status = "Buffering…"
-                    if (state == Player.STATE_READY) status = null
-                    if (state == Player.STATE_ENDED) status = "Broadcast ended"
+                    if (state == Player.STATE_READY) {
+                        status = null
+                        started = true
+                    }
+                    if (state == Player.STATE_ENDED) giveUp("Broadcast ended")
                 }
                 override fun onPlayerError(error: PlaybackException) {
                     val recoverable = error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ||
@@ -109,11 +137,11 @@ internal fun LivePlayer(channel: LiveChannel, onClose: () -> Unit) {
                         status = "Reconnecting…"
                         retry++
                     } else {
-                        status = "Unavailable · Back to close"
+                        giveUp()
                     }
                 }
             })
-            setMediaItem(MediaItem.fromUri(channel.stream))
+            setMediaItem(MediaItem.fromUri(session.channel.stream))
             prepare()
             play()
         }

@@ -94,6 +94,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import java.util.Base64
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -126,6 +127,8 @@ class SensorCard(
     val labels: Map<Int, String> = emptyMap(),
     val images: Map<Int, String> = emptyMap(),
     val roles: Map<Int, String> = emptyMap(),
+    // Played instead of running the action, which stays as the backup
+    val live: Map<Int, LiveChannel> = emptyMap(),
     val icons: Map<Int, String> = emptyMap(),
     // What OK runs, by place in [ids], where the dashboard gives it an action to run: shown as a
     // button. A button without an entity is a "tap:" key in [ids] (see isTapKey).
@@ -1031,13 +1034,13 @@ private fun CardPart(
             // Only once gone into the card
             .focusProperties { canFocus = entered }
         if (tap != null) {
-            ActionButton(connection, id, name = name, raised = raised, modifier = modifier, tap = tap, tapKey = "${card.key}:$position")
+            ActionButton(connection, id, name = name, raised = raised, modifier = modifier, tap = tap, tapKey = "${card.key}:$position", live = card.live[position])
         } else if (isHaToggle(id)) {
             ToggleRow(connection, id, name, modifier)
         } else if (isHaSelect(id)) {
             SelectRow(connection, id, name, modifier)
         } else {
-            ActionButton(connection, id, name = name, raised = raised, modifier = modifier)
+            ActionButton(connection, id, name = name, raised = raised, modifier = modifier, live = card.live[position])
         }
     }
 }
@@ -1514,12 +1517,14 @@ private fun tileArtwork(encoded: String): ImageBitmap? {
 /**
  * A scene, script or button, as a button the width of its card; greyed out until connected, and
  * while one runs. With a [tap], a dashboard card whose tap runs an action: OK runs that, known as
- * [tapKey] while it runs, and it shows its entity's reading, if it has one.
+ * [tapKey] while it runs, and it shows its entity's reading, if it has one. With [live], OK plays that
+ * instead, and runs the action only if the stream doesn't work.
  */
 @Composable
 internal fun ActionButton(
     connection: HaConnection, id: String, name: String?, raised: Boolean, modifier: Modifier,
     tap: HaTap? = null, tapKey: String? = null, tile: Boolean = false, onLongClick: (() -> Unit)? = null, icon: String? = null, artwork: String? = null,
+    live: LiveChannel? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1527,7 +1532,8 @@ internal fun ActionButton(
     val entity = connection.entities[id]
     val actionKey = if (tap == null) id else tapKey ?: id
     val domainIcon = defaultHaIcon(if (isTapKey(id)) tap?.domain.orEmpty() else id.substringBefore('.'), null, "")
-    val ready = connection.looksReady && connection.runningAction == null
+    // A stream plays without Home Assistant
+    val ready = (connection.looksReady || live != null) && connection.runningAction == null
     // Lit as a switch that's on while its entity is on (Home Assistant colours its icon then)
     val lit = tap?.lightsWhenOn == true && entity != null && haIsActive(entity.state)
     val content = if (lit) SwitchKnob else colors.onSurface
@@ -1538,8 +1544,9 @@ internal fun ActionButton(
     } else null
     val focus = if (tile) Border.None else HomeFocusBorder
     val focusedColor = if (lit) SwitchOn else if (tile) OverviewButtonFocused else HigherSurface
+    val run = { scope: CoroutineScope -> if (tap != null) connection.runTap(actionKey, tap, scope, context) else connection.runAction(id, scope, context) }
     Surface(
-        onClick = { if (tap != null) connection.runTap(actionKey, tap, scope, context) else connection.runAction(id, scope, context) },
+        onClick = { if (live != null) LivePlayback.open(live, backup = run) else run(scope) },
         onLongClick = onLongClick,
         modifier = if (tile) modifier.fillMaxWidth().artworkFocus(bitmap, focusedColor) else modifier.fillMaxWidth(),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
