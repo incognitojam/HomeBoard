@@ -103,6 +103,7 @@
                 <data android:scheme="homeboard" android:host="live" android:path="/rt" />
                 <data android:scheme="homeboard" android:host="live" android:path="/sky_news" />
                 <data android:scheme="homeboard" android:host="live" android:path="/gb_news" />
+                <data android:scheme="homeboard" android:host="live" android:path="/euronews" />
             </intent-filter>
         </activity>
 

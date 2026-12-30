@@ -24,7 +24,7 @@ Popups appear silently for six seconds over other apps, fullscreen live playback
 
 ## HomeBoard One live channels
 
-In the combined dashboard view, set `"homeboard": {"layout": "combined", "live_channel": ["nhk_world", "rt"]}` to show both live tiles. For one channel, use a single name such as `"live_channel": "nhk_world"`. HomeBoard One ignores unknown names and duplicates. It also knows `sky_news` and `gb_news`.
+In the combined dashboard view, set `"homeboard": {"layout": "combined", "live_channel": ["nhk_world", "rt"]}` to show both live tiles. For one channel, use a single name such as `"live_channel": "nhk_world"`. HomeBoard One ignores unknown names and duplicates. It also knows `sky_news`, `gb_news` and `euronews`.
 
 A tile that already opens a channel another way, such as a script that starts it in YouTube, can play the channel's own stream instead: add `homeboard_live: sky_news` to the tile card. Its action still runs if the stream doesn't start within 15 seconds or stops for good.
 

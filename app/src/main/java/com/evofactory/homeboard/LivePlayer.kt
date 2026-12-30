@@ -54,7 +54,8 @@ enum class LiveChannel(val id: String, val key: String, val title: String, val p
     RT("rt", "channel:rt", "RT", "com.rt.tv", "https://rt-glb.rttv.com/live/rtnews/playlist.m3u8"),
     // The one https://news.sky.com/watch-live falls back to
     SKY("sky_news", "channel:sky", "Sky News", "com.sky.news.androidtv", "https://linear901-oo-hls0-prd-gtm.delivery.skycdp.com/17501/sde-fast-skynews/master.m3u8"),
-    GB("gb_news", "channel:gb", "GB News", "uk.gbnews.app", "https://live-gbnews.simplestreamcdn.com/s3/gbnews_subs/index.m3u8");
+    GB("gb_news", "channel:gb", "GB News", "uk.gbnews.app", "https://live-gbnews.simplestreamcdn.com/s3/gbnews_subs/index.m3u8"),
+    EURONEWS("euronews", "channel:euronews", "Euronews", "com.euronews.express", "https://cdn-euronews.akamaized.net/live/eds/euronews-en/25002/index.m3u8");
 
     companion object {
         fun of(id: Any?) = entries.firstOrNull { it.id == id }
