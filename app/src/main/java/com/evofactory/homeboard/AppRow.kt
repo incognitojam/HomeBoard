@@ -264,7 +264,11 @@ internal fun AppRow(
         if (requester == null) {
             AppLog.w(TAG, "No tile to select at $index")
         } else {
-            runCatching { requester.requestFocus() }.onFailure { AppLog.w(TAG, "Couldn't select tile at $index", it) }
+            runCatching {
+                requester.requestFocus()
+                // Coming from above the tiles, focusRestorer went to the last one used: from there, this gets it
+                requester.requestFocus()
+            }.onFailure { AppLog.w(TAG, "Couldn't select tile at $index", it) }
         }
         pendingFocus = null
     }
