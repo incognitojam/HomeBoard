@@ -1,6 +1,7 @@
 package com.evofactory.homeboard
 
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
@@ -87,11 +88,11 @@ internal object LivePlayback {
     }
 }
 
-/** Where playback is, for the player's controls */
-internal fun liveTime(behindMs: Long): String {
+/** How far playback is behind live, for the player's controls, or null when it's live */
+internal fun behindLive(behindMs: Long): String? {
     val seconds = behindMs / 1000
     // A short wait for data isn't worth a mention
-    return if (seconds < 4) "Live" else "%d:%02d behind live".format(seconds / 60, seconds % 60)
+    return if (seconds < 4) null else "−%d:%02d".format(seconds / 60, seconds % 60)
 }
 
 /** Measures how far playback is behind where it started, which is live. Not every stream says what time its pictures are from. */
@@ -120,10 +121,19 @@ private class LiveDelay {
 private fun PlayerView.showLiveTime(liveDelay: LiveDelay) {
     val time = findViewById<TextView>(androidx.media3.ui.R.id.exo_position)
     (time.parent as ViewGroup).children.forEach { it.isVisible = it === time }
+    val density = resources.displayMetrics.density
+    time.compoundDrawablePadding = (6 * density).toInt()
+    val dot = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(0xFFFF3B30.toInt())
+        (8 * density).toInt().let { setSize(it, it) }
+    }
     var scrub: Long? = null
     fun show() {
         val player = player ?: return
-        time.text = liveTime(liveDelay.behind(player, scrub ?: player.currentPosition))
+        val behind = behindLive(liveDelay.behind(player, scrub ?: player.currentPosition))
+        time.text = behind ?: "Live"
+        time.setCompoundDrawablesRelativeWithIntrinsicBounds(dot.takeIf { behind == null }, null, null, null)
     }
     findViewById<PlayerControlView>(androidx.media3.ui.R.id.exo_controller).setProgressUpdateListener { _, _ -> show() }
     findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress).addListener(object : TimeBar.OnScrubListener {
@@ -192,6 +202,8 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
                     if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
                         onClose()
                     }
+                    // Paused until the stream dropped what comes after the part already loaded: that part would play, then jump
+                    if (playWhenReady && bufferedPosition < 0) backToLive()
                 }
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == Player.STATE_BUFFERING) status = "Buffering…"

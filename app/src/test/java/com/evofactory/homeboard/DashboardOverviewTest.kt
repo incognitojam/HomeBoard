@@ -175,11 +175,11 @@ class DashboardOverviewTest {
         assertEquals(plain.ids, live.ids)
     }
 
-    @Test fun liveTimeSaysHowFarBehindOnceItMatters() {
-        assertEquals("Live", liveTime(-12_000))
-        assertEquals("Live", liveTime(3_999))
-        assertEquals("0:05 behind live", liveTime(5_400))
-        assertEquals("12:07 behind live", liveTime(727_000))
+    @Test fun theLiveTimeSaysHowFarBehindOnceItMatters() {
+        assertNull(behindLive(-12_000))
+        assertNull(behindLive(3_999))
+        assertEquals("−0:05", behindLive(5_400))
+        assertEquals("−12:07", behindLive(727_000))
     }
 
     @Test fun liveLinksSelectOnlyKnownStreams() {
