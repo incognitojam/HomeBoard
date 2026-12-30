@@ -36,6 +36,19 @@ data:
   activity: homeboard://live/nhk_world
 ```
 
+## HomeBoard One energy view
+
+In the combined dashboard view, add `"energy_entity": "sensor.example_week"` to `homeboard`. Pressing OK on the energy card then opens a day's half-hourly electricity costs, with Left and Right to change the day. Without the setting, or while the sensor has no days, the card doesn't open.
+
+The sensor lists up to seven full days in its `homeboard_days` attribute, with money in pounds:
+
+```json
+[{"date": "2030-01-02", "kwh": 9.6, "cost": 2.9, "standing_charge": 0.5, "half_hours": [0.05, 0.04],
+  "unit_rate": 0.25, "overnight_w": 200, "always_on_cost": 1.2}]
+```
+
+`cost` includes the standing charge and `half_hours` doesn't. `half_hours` starts at midnight and needs the whole day: 48 values, or 46 or 50 when the clocks change. The last three are optional and mark the overnight power: its average in watts and what that costs over a whole day.
+
 ## HomeBoard One art screensaver
 
 Landscape paintings and Japanese prints from the [Cleveland Museum of Art's open access collection](https://www.clevelandart.org/open-access), with a clock. With the combined dashboard view, it also shows the weather, the view's notices, the heating button while its sensor sets `homeboard_icon_color`, and the summary tile. Any button ends it.

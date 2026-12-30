@@ -6,7 +6,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -33,7 +37,7 @@ import androidx.tv.material3.Text
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
-import kotlin.math.roundToInt
+import org.json.JSONArray
 
 internal val OverviewColors = AppColorScheme.copy(
     surface = Color(0xFF132234), surfaceVariant = Color(0xFF223346),
@@ -62,15 +66,17 @@ internal class Reading(val id: String, val name: String?, val icon: String?) {
 /** A sensor tile among the indoor readings whose OK runs an action, such as a timed warm-up */
 internal class HeatingButton(val reading: Reading, val tap: HaTap, val tapKey: String)
 
-/** Between the heating button and the tiles below it: focus search on its own would go from the button to the lights */
+/** Between the heating button, the energy card and the tiles below them: focus search on its own would go to the lights */
 internal class OverviewFocus {
     val button = FocusRequester()
+    val energy = FocusRequester()
     val tiles = FocusRequester()
 }
 
 internal class DashboardOverview(
     val weather: String,
     val rainEntity: String?,
+    val energyEntity: String?,
     val liveChannels: List<LiveChannel>,
     val indoor: List<Reading>,
     val heating: HeatingButton?,
@@ -131,7 +137,7 @@ internal fun DashboardView.overview(): DashboardOverview? {
     if (switches.size !in 1..5 || !list.ids.take(switches.size).all(::isHaToggle)) return null
     if (groups["indoor"]?.size != 2 || groups["cost"]?.size != 2 || heating.size > 1 || groups["summary"].orEmpty().size > 1) return null
     return DashboardOverview(
-        weather.singleOrNull() ?: return null, rainEntity, liveChannels, groups.getValue("indoor"), heating.singleOrNull(),
+        weather.singleOrNull() ?: return null, rainEntity, energyEntity, liveChannels, groups.getValue("indoor"), heating.singleOrNull(),
         groups["summary"]?.single(), groups.getValue("cost"),
         groups["notice"].orEmpty(), grid, list,
     )
@@ -149,6 +155,11 @@ internal fun Overview(
     board: DashboardOverview, connection: HaConnection, up: FocusRequester,
     entry: FocusRequester, overviewFocus: OverviewFocus, modifier: Modifier,
 ) {
+    // The energy card opens once there are days to show
+    val days = rememberEnergyDays(board, connection)
+    var energyOpen by remember { mutableStateOf(false) }
+    if (energyOpen && days.isNotEmpty()) EnergyDialog(days) { energyOpen = false }
+    val heatingButton = overviewFocus.button.takeIf { board.heating != null }
     Column(modifier) {
         val panel = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -160,7 +171,7 @@ internal fun Overview(
                             this.up = up
                             down = overviewFocus.tiles
                             left = FocusRequester.Cancel
-                            right = entry
+                            right = if (days.isEmpty()) entry else overviewFocus.energy
                         })
                     } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MdiIcon(board.indoor.first().symbol(connection), size = 24.dp, color = board.indoor.last().color(connection))
@@ -169,11 +180,27 @@ internal fun Overview(
                 }
             }
             Column(Modifier.weight(25f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                EnergyCard(board.costs, connection, Modifier.weight(3f).fillMaxWidth().then(panel))
+                val size = Modifier.weight(3f).fillMaxWidth()
+                if (days.isEmpty()) EnergyCard(board.costs, connection, size.then(panel))
+                else Surface(
+                    onClick = { energyOpen = true },
+                    modifier = size.focusRequester(overviewFocus.energy).focusProperties {
+                        this.up = up
+                        down = overviewFocus.tiles
+                        left = heatingButton ?: FocusRequester.Cancel
+                        right = entry
+                    },
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                    colors = MaterialTheme.colorScheme.run {
+                        ClickableSurfaceDefaults.colors(surfaceVariant, onSurface, surfaceVariant, onSurface, surfaceVariant, onSurface)
+                    },
+                    border = ClickableSurfaceDefaults.border(focusedBorder = HomeFocusBorder, pressedBorder = HomeFocusBorder),
+                ) { EnergyCard(board.costs, connection, Modifier.fillMaxSize()) }
                 // Energy takes the whole column while the dashboard hides the summary
                 if (board.summary != null) CollectionCard(board.summary, connection, Modifier.weight(2f).fillMaxWidth().then(panel))
             }
-            Box(Modifier.weight(31f)) { OverviewLights(board.switches, connection, up, entry, overviewFocus.button.takeIf { board.heating != null }) }
+            Box(Modifier.weight(31f)) { OverviewLights(board.switches, connection, up, entry, if (days.isEmpty()) heatingButton else overviewFocus.energy) }
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 40.dp, max = 60.dp), contentAlignment = Alignment.Center) {
             val status = haStatusMessage(connection)
@@ -327,15 +354,16 @@ private fun EnergyCard(costs: List<Reading>, connection: HaConnection, modifier:
 }
 
 /** A day's cost by half hour, from midnight, when the sensor lists it in homeboard_half_hours */
-internal fun dayCosts(entity: HaEntity?): List<Double>? {
-    val list = entity?.attributes?.optJSONArray("homeboard_half_hours") ?: return null
+internal fun dayCosts(entity: HaEntity?) = halfHourCosts(entity?.attributes?.optJSONArray("homeboard_half_hours"))?.takeIf { it.max() > 0 }
+
+internal fun halfHourCosts(list: JSONArray?): List<Double>? {
+    if (list == null) return null
     // Two more or fewer when the clocks change
-    if (list.length() !in 46..50) return null
-    val costs = List(list.length()) { i -> list.optDouble(i).takeIf { it.isFinite() && it >= 0 } ?: return null }
-    return costs.takeIf { it.max() > 0 }
+    if (list.length() !in setOf(46, 48, 50)) return null
+    return List(list.length()) { i -> list.optDouble(i).takeIf { it.isFinite() && it >= 0 } ?: return null }
 }
 
-/** Half hours from midnight to [hour], counted back from the end of the day because the clocks change before 06:00 */
+/** Half hours from midnight to [hour], counted back from the end of the day because the clocks change before 03:00 */
 internal fun halfHours(hour: Int, count: Int) = count - (24 - hour) * 2
 
 @Composable
@@ -349,7 +377,7 @@ private fun DayChart(costs: List<Double>, peak: Double, color: Color) {
         if (mark != null) {
             val y = base * (1 - mark / peak).toFloat()
             drawLine(axis, Offset(0f, y), Offset(size.width, y), 1.dp.toPx(), alpha = 0.3f)
-            val text = measurer.measure(if (mark < 1) "${(mark * 100).roundToInt()}p" else "£${mark.roundToInt()}", OverviewDetail.copy(fontSize = 12.sp, lineHeight = 14.sp))
+            val text = measurer.measure(axisPrice(mark), OverviewDetail.copy(fontSize = 12.sp, lineHeight = 14.sp))
             // At whichever end the columns leave room for it, the night first
             val columns = (text.size.width / step).toInt() + 1
             val x = when {

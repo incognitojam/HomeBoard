@@ -198,6 +198,7 @@ internal fun AppRow(
     val listState = rememberLazyListState()
     val grid = rememberLazyGridState()
     val mixed = board != null
+    val energyOpens = rememberEnergyDays(board, connection).isNotEmpty()
     if (mixed) ScrollBackOnHomePress({ !grid.canScrollBackward }) { grid.scrollToItem(0) }
     else ScrollBackOnHomePress(listState)
     val installed = remember(apps, hiddenApps) { (apps + hiddenApps).associateBy { it.key } }
@@ -387,8 +388,12 @@ internal fun AppRow(
                     if (index == 0 || mixed && index % VisibleTiles == 0) left = FocusRequester.Cancel
                     if (index == shown.lastIndex || mixed && index % VisibleTiles == VisibleTiles - 1) right = FocusRequester.Cancel
                     if (index < VisibleTiles && overviewEntry != null) {
-                        // The heating button, if there is one, is above the left half of the row
-                        up = if (board?.heating != null && index < VisibleTiles / 2) overviewFocus.button else overviewEntry
+                        // The heating button, if there is one, is above the left half of the row, and the energy card above the next tile
+                        up = when {
+                            energyOpens && index == VisibleTiles / 2 -> overviewFocus.energy
+                            board?.heating != null && index < VisibleTiles / 2 -> overviewFocus.button
+                            else -> overviewEntry
+                        }
                     }
                 }
                 .onPreviewKeyEvent { event ->

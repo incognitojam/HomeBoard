@@ -1606,7 +1606,7 @@ internal fun ActionButton(
 }
 
 @Composable
-internal fun OverviewLights(card: SensorCard, connection: HaConnection, up: FocusRequester, entry: FocusRequester, heating: FocusRequester?) {
+internal fun OverviewLights(card: SensorCard, connection: HaConnection, up: FocusRequester, entry: FocusRequester, before: FocusRequester?) {
     val count = card.ids.count(::isHaToggle)
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
@@ -1618,7 +1618,7 @@ internal fun OverviewLights(card: SensorCard, connection: HaConnection, up: Focu
                 .then(if (i == count - 1) Modifier.focusRequester(entry) else Modifier)
                 .focusProperties {
                     if (i == 0) this.up = up
-                    if (heating != null) left = heating
+                    if (before != null) left = before
                 }
             ToggleRow(connection, card.ids[i], card.labels[i], modifier, card.icons[i], iconSize = 24.dp, litIcon = SunYellow)
         }
