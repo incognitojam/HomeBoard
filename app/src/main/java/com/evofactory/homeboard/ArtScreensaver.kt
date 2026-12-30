@@ -37,6 +37,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -327,8 +328,11 @@ private fun Weather(board: DashboardOverview, connection: HaConnection, now: Zon
     val entity = connection.entities[board.weather] ?: return
     val format = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "ha")
     val sky = skyLine(entity, connection.hourly[board.weather].orEmpty(), board.rainEntity?.let { connection.entities[it] }, now, format)
-    val temperature = entity.temperature?.let { "${it.roundToInt()}°" }
-    OverlayLine(listOfNotNull(temperature, sky).joinToString("  "), 22) { OverviewWeatherIcon(entity.state, 26.dp) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        entity.temperature?.let { Text("${it.roundToInt()}°", style = overlayText(22), maxLines = 1) }
+        // The icon goes with the words: a drop for rain on its way, whatever the sky is now
+        if (sky != null) OverlayLine(sky, 22, gap = 5.dp) { OverviewWeatherIcon(if (sky == weatherLabel(entity.state)) entity.state else "rainy", 26.dp) }
+    }
 }
 
 /** Rain by the minute if it's near, else by the hour, else the sky as it is */
@@ -357,8 +361,8 @@ internal fun screensaverNotices(board: DashboardOverview, connection: HaConnecti
 }
 
 @Composable
-private fun OverlayLine(text: String, size: Int, icon: @Composable () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun OverlayLine(text: String, size: Int, gap: Dp = 10.dp, icon: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
         icon()
         Text(text, style = overlayText(size), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
