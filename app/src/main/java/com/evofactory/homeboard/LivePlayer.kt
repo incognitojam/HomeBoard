@@ -37,6 +37,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DefaultDataSource
@@ -158,6 +159,7 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
     CloseOnHomePress(onClose)
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { onClose() }
     var playing by remember { mutableStateOf(false) }
+    var captions by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var started by remember { mutableStateOf(false) }
     val liveDelay = remember { LiveDelay() }
@@ -204,6 +206,9 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
                     }
                     // Paused until the stream dropped what comes after the part already loaded: that part would play, then jump
                     if (playWhenReady && bufferedPosition < 0) backToLive()
+                }
+                override fun onTracksChanged(tracks: Tracks) {
+                    captions = tracks.containsType(C.TRACK_TYPE_TEXT)
                 }
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == Player.STATE_BUFFERING) status = "Buffering…"
@@ -258,7 +263,8 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
                 PlayerView(activity).apply {
                     setShowPreviousButton(false)
                     setShowNextButton(false)
-                    setShowSubtitleButton(true)
+                    // Speed, which can't help a live stream, and sound, where NHK lists one track at two qualities
+                    findViewById<View>(androidx.media3.ui.R.id.exo_settings).isVisible = false
                     showLiveTime(liveDelay)
                     // The button that had focus goes with the controls, and the next key would only bring focus back
                     setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { if (it != View.VISIBLE) focus.requestFocus() })
@@ -281,6 +287,10 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
                                 // Stopped by an error: where it was may no longer be there
                                 if (view.player?.playbackState == Player.STATE_IDLE) backToLive()
                                 view.player?.let { Util.handlePlayPauseButtonAction(it) }
+                                // While the controls fade, focus is still on the button last used. From hidden, they start on play.
+                                if (!view.isControllerFullyVisible) {
+                                    view.findViewById<PlayerControlView>(androidx.media3.ui.R.id.exo_controller).hideImmediately()
+                                }
                                 view.showController()
                             }
                             true
@@ -295,6 +305,7 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
                 onRelease = { it.player = null },
                 update = {
                     it.player = player
+                    it.setShowSubtitleButton(captions)
                     it.keepScreenOn = playing
                 },
             )
