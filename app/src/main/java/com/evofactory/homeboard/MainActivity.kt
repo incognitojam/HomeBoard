@@ -130,7 +130,7 @@ class MainActivity : ComponentActivity() {
                         all?.let { apps -> hidden.mapNotNull { key -> apps.find { it.key == key } } }
                     }
                     val overviewEntry = remember { FocusRequester() }
-                    val heatingFocus = remember { HeatingFocus() }
+                    val overviewFocus = remember { OverviewFocus() }
                     val networkFocus = remember { FocusRequester() }
                     val cogFocus = remember { FocusRequester() }
                     var firstTileSelected by remember { mutableStateOf(false) }
@@ -217,7 +217,7 @@ class MainActivity : ComponentActivity() {
                             shownView = haViewShown,
                             onShowView = { haViewShown = it },
                             overviewEntry = overviewEntry,
-                            heatingFocus = heatingFocus,
+                            overviewFocus = overviewFocus,
                             onOverviewChange = { overview = it },
                             gridShown = combined,
                             modifier = Modifier.weight(1f).fillMaxWidth().padding(top = EdgePadding),
@@ -251,7 +251,7 @@ class MainActivity : ComponentActivity() {
                                 connection = haConnection,
                                 channelSlots = channelSlots,
                                 overviewEntry = overviewEntry.takeIf { combined },
-                                heatingFocus = heatingFocus,
+                                overviewFocus = overviewFocus,
                                 goToFirstTile = goToFirstTile,
                                 onFirstTileSelected = { firstTileSelected = it },
                             ) else AppRowPlaceholder()

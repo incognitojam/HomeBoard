@@ -63,7 +63,7 @@ internal class Reading(val id: String, val name: String?, val icon: String?) {
 internal class HeatingButton(val reading: Reading, val tap: HaTap, val tapKey: String)
 
 /** Between the heating button and the tiles below it: focus search on its own would go from the button to the lights */
-internal class HeatingFocus {
+internal class OverviewFocus {
     val button = FocusRequester()
     val tiles = FocusRequester()
 }
@@ -147,7 +147,7 @@ internal fun sharedCostDay(values: List<String>): String? {
 @Composable
 internal fun Overview(
     board: DashboardOverview, connection: HaConnection, up: FocusRequester,
-    entry: FocusRequester, heatingFocus: HeatingFocus, modifier: Modifier,
+    entry: FocusRequester, overviewFocus: OverviewFocus, modifier: Modifier,
 ) {
     Column(modifier) {
         val panel = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
@@ -156,9 +156,9 @@ internal fun Overview(
                 val id = board.weather
                 WeatherReading(connection.entities[id], connection.hourly[id], connection.daily[id], board.rainEntity?.let { connection.entities[it] }) {
                     if (board.heating != null) {
-                        HeatingRow(board.indoor, board.heating, connection, Modifier.focusRequester(heatingFocus.button).focusProperties {
+                        HeatingRow(board.indoor, board.heating, connection, Modifier.focusRequester(overviewFocus.button).focusProperties {
                             this.up = up
-                            down = heatingFocus.tiles
+                            down = overviewFocus.tiles
                             left = FocusRequester.Cancel
                             right = entry
                         })
@@ -173,7 +173,7 @@ internal fun Overview(
                 // Energy takes the whole column while the dashboard hides the summary
                 if (board.summary != null) CollectionCard(board.summary, connection, Modifier.weight(2f).fillMaxWidth().then(panel))
             }
-            Box(Modifier.weight(31f)) { OverviewLights(board.switches, connection, up, entry, heatingFocus.button.takeIf { board.heating != null }) }
+            Box(Modifier.weight(31f)) { OverviewLights(board.switches, connection, up, entry, overviewFocus.button.takeIf { board.heating != null }) }
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 40.dp, max = 60.dp), contentAlignment = Alignment.Center) {
             val status = haStatusMessage(connection)

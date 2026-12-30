@@ -276,7 +276,7 @@ internal fun HaAssistantTab(
     onOverviewChange: (DashboardOverview?) -> Unit,
     gridShown: Boolean,
     overviewEntry: FocusRequester,
-    heatingFocus: HeatingFocus,
+    overviewFocus: OverviewFocus,
 ) {
     val source = connection.dashboard(dashboard)
     val states = source?.conditionIds?.associateWith { connection.entities[it]?.state }.orEmpty()
@@ -370,7 +370,7 @@ internal fun HaAssistantTab(
                     onOverviewChange(overview)
                     onDispose { onOverviewChange(null) }
                 }
-                Overview(overview, connection, cardsUp, overviewEntry, heatingFocus, Modifier.fillMaxSize().padding(horizontal = inset))
+                Overview(overview, connection, cardsUp, overviewEntry, overviewFocus, Modifier.fillMaxSize().padding(horizontal = inset))
                 return@BoxWithConstraints
             }
             // The launcher may have started on last time's
