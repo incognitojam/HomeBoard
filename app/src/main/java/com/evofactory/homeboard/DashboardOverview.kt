@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -314,9 +315,7 @@ private fun EnergyCard(costs: List<Reading>, connection: HaConnection, modifier:
                         charts[index]?.let { DayChart(it, checkNotNull(peak), tint) }
                     }
                 }
-                if (peak != null) Row {
-                    for (time in listOf("00:00", "06:00", "12:00", "18:00")) Text(time, Modifier.weight(1f), style = OverviewDetail, color = dim, maxLines = 1)
-                }
+                charts.firstNotNullOfOrNull { it }?.let { HourLabels(it.size, dim) }
             }
         }
     }
@@ -331,17 +330,38 @@ internal fun dayCosts(entity: HaEntity?): List<Double>? {
     return costs.takeIf { it.max() > 0 }
 }
 
+/** Half hours from midnight to [hour], counted back from the end of the day because the clocks change before 06:00 */
+internal fun halfHours(hour: Int, count: Int) = count - (24 - hour) * 2
+
 @Composable
 private fun DayChart(costs: List<Double>, peak: Double, color: Color) {
-    val baseline = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-    Canvas(Modifier.fillMaxWidth().height(30.dp)) {
+    val axis = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+    Canvas(Modifier.fillMaxWidth().height(36.dp)) {
+        val line = 1.dp.toPx()
+        val base = 30.dp.toPx()
         val step = size.width / costs.size
         costs.forEachIndexed { i, cost ->
             val x = step * (i + 0.5f)
-            drawLine(color, Offset(x, size.height), Offset(x, size.height * (1 - cost / peak).toFloat()), step * 0.75f)
+            drawLine(color, Offset(x, base), Offset(x, base * (1 - cost / peak).toFloat()), step * 0.75f)
         }
-        drawLine(baseline, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+        drawLine(axis, Offset(0f, base), Offset(size.width, base), line)
+        // A tick each hour, so two columns between ticks, and a longer one every six
+        val long = listOf(0) + listOf(6, 12, 18, 24).map { halfHours(it, costs.size) }
+        for (i in 0..costs.size step 2) {
+            val x = (step * i).coerceIn(line / 2, size.width - line / 2)
+            drawLine(axis, Offset(x, base), Offset(x, base + (if (i in long) 6.dp else 3.dp).toPx()), line)
+        }
     }
+}
+
+/** Every sixth hour under its tick, the first and last kept inside the chart */
+@Composable
+private fun HourLabels(count: Int, color: Color) = Row {
+    @Composable fun label(hour: String, width: Int, align: TextAlign) =
+        Text(hour, Modifier.weight(width.toFloat()), style = OverviewDetail, color = color, maxLines = 1, textAlign = align)
+    label("00", halfHours(3, count), TextAlign.Start)
+    for (hour in listOf("06", "12", "18")) label(hour, 12, TextAlign.Center)
+    label("24", 6, TextAlign.End)
 }
 
 @Composable

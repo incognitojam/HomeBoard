@@ -211,6 +211,12 @@ class DashboardOverviewTest {
         assertEquals(5, full.switches.buttons(full.switches.parts.first(), emptyMap()).size)
     }
 
+    @Test fun hoursStayInPlaceWhenTheClocksChange() {
+        assertEquals(listOf(12, 24, 48), listOf(6, 12, 24).map { halfHours(it, 48) })
+        assertEquals(listOf(10, 22, 46), listOf(6, 12, 24).map { halfHours(it, 46) })
+        assertEquals(listOf(14, 26, 50), listOf(6, 12, 24).map { halfHours(it, 50) })
+    }
+
     @Test fun halfHourlyCostsNeedAWholeDayOfNumbers() {
         fun costs(json: String) = dayCosts(HaEntity("sensor.cost_1", "£1.20 · Mon", JSONObject("""{"homeboard_half_hours":$json}""")))
         fun list(count: Int, last: String = "0.05") = (List(count - 1) { "0.02" } + last).toString()
