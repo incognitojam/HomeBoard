@@ -3,6 +3,7 @@ package com.evofactory.homeboard
 import android.content.Intent
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.CaptioningManager
 import android.widget.TextView
@@ -247,6 +248,8 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
                     setShowNextButton(false)
                     setShowSubtitleButton(true)
                     showLiveTime(liveDelay)
+                    // The button that had focus goes with the controls, and the next key would only bring focus back
+                    setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { if (it != View.VISIBLE) focus.requestFocus() })
                 }
             }
             LaunchedEffect(Unit) { focus.requestFocus() }
