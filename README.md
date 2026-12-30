@@ -38,16 +38,16 @@ data:
 
 ## HomeBoard One energy view
 
-In the combined dashboard view, add `"energy_entity": "sensor.example_week"` to `homeboard`. Pressing OK on the energy card then opens a day's half-hourly electricity costs, with Left and Right to change the day. Without the setting, or while the sensor has no days, the card doesn't open.
+In the combined dashboard view, add `"energy_entity": "sensor.example_electricity_week"` and `"gas_entity": "sensor.example_gas_week"`, or either, to `homeboard`. Pressing OK on the energy card then opens a day's half-hourly costs, with Left and Right to change the day, and Up and Down to change between electricity and gas. While neither sensor has days, the card doesn't open.
 
-The sensor lists up to seven full days in its `homeboard_days` attribute, with money in pounds:
+Each sensor lists up to seven full days in its `homeboard_days` attribute, with money in pounds:
 
 ```json
 [{"date": "2030-01-02", "kwh": 9.6, "cost": 2.9, "standing_charge": 0.5, "half_hours": [0.05, 0.04],
-  "unit_rate": 0.25, "overnight_w": 200, "always_on_cost": 1.2}]
+  "unit_rate": 0.25, "base_load_w": 200, "base_load_cost": 1.2}]
 ```
 
-`cost` includes the standing charge and `half_hours` doesn't. `half_hours` starts at midnight and needs the whole day: 48 values, or 46 or 50 when the clocks change. The last three are optional and mark the overnight power: its average in watts and what that costs over a whole day.
+`cost` includes the standing charge and `half_hours` doesn't. `half_hours` starts at midnight and needs the whole day: 48 values, or 46 or 50 when the clocks change. The last three are optional: the price of a kWh, and the base load, the average power in the day's quietest half hours, in watts with what it costs over a whole day. The chart marks the base load when it has all three.
 
 ## HomeBoard One art screensaver
 

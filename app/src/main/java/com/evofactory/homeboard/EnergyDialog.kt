@@ -27,51 +27,65 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-/** A day of half-hourly electricity costs in pounds. [cost] includes [standingCharge]; [halfHours] don't. */
+/** Electricity or gas, with the past week's [days] and its symbol and columns in [color] */
+internal class Fuel(val name: String, val icon: Int, val color: Color, val days: List<EnergyDay>)
+
+/** A day of half-hourly costs in pounds. [cost] includes [standingCharge]; [halfHours] don't. [unitRate] is for a kWh. */
 internal class EnergyDay(
-    val date: LocalDate, val kwh: Double, val cost: Double, val standingCharge: Double,
-    val halfHours: List<Double>, val overnight: OvernightPower?,
+    val date: LocalDate, val kwh: Double, val cost: Double, val unitRate: Double?, val standingCharge: Double,
+    val halfHours: List<Double>, val baseLoad: BaseLoad?,
 )
 
-/** The average power between 01:00 and 05:00, with what it costs over a whole day and in half an hour */
-internal class OvernightPower(val watts: Double, val dayCost: Double, val halfHourCost: Double)
+/** The average power in a day's quietest half hours, with what it costs over a whole day and in half an hour */
+internal class BaseLoad(val watts: Double, val dayCost: Double, val halfHourCost: Double)
 
-/** The past week, oldest first, from the sensor a dashboard view names in energy_entity */
+/** The past week, oldest first, from a sensor a dashboard view names in energy_entity or gas_entity */
 internal fun energyDays(sensor: HaEntity?): List<EnergyDay> {
     val list = sensor?.attributes?.optJSONArray("homeboard_days") ?: return emptyList()
     return List(list.length()) { list.optJSONObject(it) }.filterNotNull().mapNotNull { day ->
         fun number(key: String) = day.optDouble(key).takeIf { it.isFinite() && it >= 0 }
         val rate = number("unit_rate")
-        val watts = number("overnight_w")
-        val overnightCost = number("always_on_cost")
+        val watts = number("base_load_w")
+        val baseCost = number("base_load_cost")
         EnergyDay(
             date = runCatching { LocalDate.parse(day.getString("date")) }.getOrNull() ?: return@mapNotNull null,
             kwh = number("kwh") ?: return@mapNotNull null,
             cost = number("cost") ?: return@mapNotNull null,
+            unitRate = rate,
             standingCharge = number("standing_charge") ?: return@mapNotNull null,
             halfHours = halfHourCosts(day.optJSONArray("half_hours")) ?: return@mapNotNull null,
-            overnight = if (rate == null || watts == null || overnightCost == null) null else OvernightPower(watts, overnightCost, watts / 2000 * rate),
+            baseLoad = if (rate == null || watts == null || baseCost == null) null else BaseLoad(watts, baseCost, watts / 2000 * rate),
         )
     }.distinctBy { it.date }.sortedBy { it.date }.takeLast(WEEK)
 }
 
-/** [board]'s days, kept while Home Assistant restarts and [board] is read again: without any, the card would lose the selection */
+/** What the energy card opens: [board]'s electricity and gas, each only once it has days */
 @Composable
-internal fun rememberEnergyDays(board: DashboardOverview?, connection: HaConnection): List<EnergyDay> {
-    val sensor = board?.energyEntity?.let { connection.entities[it] }
+internal fun rememberFuels(board: DashboardOverview?, connection: HaConnection): List<Fuel> = listOf(
+    Fuel("Electricity", R.drawable.ic_energy_bolt, SunYellow, rememberEnergyDays(board?.energyEntity, connection)),
+    Fuel("Gas", R.drawable.ic_gas_flame, GasBlue, rememberEnergyDays(board?.gasEntity, connection)),
+).filter { it.days.isNotEmpty() }
+
+/** The days of [entity], kept while Home Assistant restarts and the dashboard is read again: without any, the card would lose the selection */
+@Composable
+private fun rememberEnergyDays(entity: String?, connection: HaConnection): List<EnergyDay> {
+    val sensor = entity?.let { connection.entities[it] }
     val days = remember(sensor) { energyDays(sensor) }
-    var last by remember(connection, board?.energyEntity) { mutableStateOf(days) }
+    var last by remember(connection, entity) { mutableStateOf(days) }
     SideEffect { if (days.isNotEmpty()) last = days }
     return days.ifEmpty { last }
 }
@@ -90,58 +104,77 @@ internal fun axisPrice(pounds: Double): String {
 private fun pounds(amount: Double) = "£%.2f".format(Locale.UK, amount)
 
 private const val WEEK = 7
-private val OvernightAmber = Color(0xFFA87C2A)
+private val BaseLoadAmber = Color(0xFFA87C2A)
 private val LongDate = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)
 private val ShortDate = DateTimeFormatter.ofPattern("EEE d", Locale.UK)
 
-/** One of [days] at a time, the latest first. Left and Right change the day; Up goes to the X. */
+/** One day of one of [fuels], the latest first. Left and Right change the day, Up and Down the fuel; Up from the first goes to the X. */
 @Composable
-internal fun EnergyDialog(days: List<EnergyDay>, onDismiss: () -> Unit) {
+internal fun EnergyDialog(fuels: List<Fuel>, onDismiss: () -> Unit) {
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     // Null on the latest, which moves on when a new day arrives
     var date by remember { mutableStateOf<LocalDate?>(null) }
-    val index = days.indexOfFirst { it.date == date }.takeIf { it >= 0 } ?: days.lastIndex
+    var fuelName by remember { mutableStateOf(fuels.first().name) }
+    val fuelIndex = fuels.indexOfFirst { it.name == fuelName }.coerceAtLeast(0)
+    val fuel = fuels[fuelIndex]
+    val days = fuel.days
+    // The nearest when this fuel doesn't have the day
+    val index = date?.let { chosen -> days.indices.minBy { abs(days[it].date.toEpochDay() - chosen.toEpochDay()) } } ?: days.lastIndex
     val day = days[index]
     val colors = MaterialTheme.colorScheme
     // One scale for the week, so a taller column always cost more
     val prices = remember(days) { axisPrices(days.maxOf { it.halfHours.max() }) }
     // What the dialog's frame and top row leave
     val height = (LocalConfiguration.current.screenHeightDp - 160).coerceAtLeast(240).dp
-    TopDialog(title = "Electricity", onDismiss = onDismiss, fullWidth = true, contentFocus = { focus }) {
+    TopDialog(title = fuels.singleOrNull()?.name ?: "Energy", onDismiss = onDismiss, fullWidth = true, contentFocus = { focus }) {
         Column(
             Modifier.fillMaxWidth().height(height).padding(horizontal = 12.dp, vertical = 8.dp)
                 .focusRequester(focus)
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
-                    val by = when (event.key) {
-                        Key.DirectionLeft -> -1
-                        Key.DirectionRight -> 1
-                        else -> return@onPreviewKeyEvent false
+                    val pressed = event.type == KeyEventType.KeyDown
+                    when (event.key) {
+                        Key.DirectionLeft, Key.DirectionRight -> {
+                            val to = (if (event.key == Key.DirectionLeft) index - 1 else index + 1).coerceIn(days.indices)
+                            if (pressed && to != index) date = days[to].date.takeIf { to != days.lastIndex }
+                            true
+                        }
+                        // One step at a time: holding the key would run past a fuel, or on from the X
+                        Key.DirectionUp, Key.DirectionDown -> if (event.nativeKeyEvent.repeatCount > 0) true else {
+                            val to = fuels.getOrNull(if (event.key == Key.DirectionUp) fuelIndex - 1 else fuelIndex + 1)
+                            if (pressed && to != null) {
+                                date = date ?: day.date
+                                fuelName = to.name
+                            }
+                            to != null
+                        }
+                        else -> false
                     }
-                    if (event.type == KeyEventType.KeyDown) {
-                        val to = (index + by).coerceIn(days.indices)
-                        date = days[to].date.takeIf { to != days.lastIndex }
-                    }
-                    true
                 }
                 .focusable(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(day.date.format(LongDate), Modifier.weight(1f), style = HomeHeading, color = colors.onSurface, maxLines = 1)
-                Text("${"%.1f".format(Locale.UK, day.kwh)} kWh", style = HomeBody, color = colors.onSurfaceVariant)
-                Text("Standing charge ${axisPrice(day.standingCharge)}", style = HomeBody, color = colors.onSurfaceVariant)
-                Text(pounds(day.cost), style = HomeHeading, color = colors.onSurface)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Cost per half hour", Modifier.weight(1f), style = OverviewDetail, color = colors.onSurfaceVariant)
-                day.overnight?.let {
-                    Box(Modifier.size(12.dp).background(OvernightAmber, RoundedCornerShape(2.dp)))
-                    Text("Overnight power  ${it.watts.roundToInt()} W · ${pounds(it.dayCost)} a day", style = OverviewDetail)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                if (fuels.size > 1) FuelList(fuels, fuel)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text(day.date.format(LongDate), Modifier.weight(1f), style = HomeHeading, color = colors.onSurface, maxLines = 1)
+                        Text("${"%.1f".format(Locale.UK, day.kwh)} kWh", style = HomeBody, color = colors.onSurfaceVariant)
+                        day.unitRate?.let { Text("${"%.1f".format(Locale.UK, it * 100)}p/kWh", style = HomeBody, color = colors.onSurfaceVariant) }
+                        Text("Standing charge ${axisPrice(day.standingCharge)}", style = HomeBody, color = colors.onSurfaceVariant)
+                        Text(pounds(day.cost), style = HomeHeading, color = colors.onSurface)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Cost per half hour", Modifier.weight(1f), style = OverviewDetail, color = colors.onSurfaceVariant)
+                        day.baseLoad?.let {
+                            Box(Modifier.size(12.dp).background(BaseLoadAmber, RoundedCornerShape(2.dp)))
+                            Text("Base load  ${it.watts.roundToInt()} W · ${pounds(it.dayCost)} a day", style = OverviewDetail)
+                        }
+                    }
                 }
             }
-            EnergyChart(day, prices, Modifier.weight(1f))
+            EnergyChart(day, prices, fuel.color, Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 days.forEachIndexed { i, other ->
                     val container = if (i != index) Color.Transparent else if (focused) colors.onSurface else OverviewButton
@@ -161,8 +194,23 @@ internal fun EnergyDialog(days: List<EnergyDay>, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
+/** One above the other, as Up and Down go between them */
 @Composable
-private fun EnergyChart(day: EnergyDay, prices: List<Double>, modifier: Modifier) {
+private fun FuelList(fuels: List<Fuel>, selected: Fuel) = Column(Modifier.width(IntrinsicSize.Max)) {
+    fuels.forEach { fuel ->
+        val on = fuel === selected
+        Row(
+            Modifier.fillMaxWidth().background(if (on) OverviewButton else Color.Transparent, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(painterResource(fuel.icon), contentDescription = null, tint = fuel.color, modifier = Modifier.size(20.dp))
+            Text(fuel.name, style = HomeBody, color = MaterialTheme.colorScheme.run { if (on) onSurface else onSurfaceVariant }, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun EnergyChart(day: EnergyDay, prices: List<Double>, columns: Color, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     val labels = remember(prices) { prices.map { measurer.measure(axisPrice(it), OverviewDetail) } }
@@ -186,9 +234,9 @@ private fun EnergyChart(day: EnergyDay, prices: List<Double>, modifier: Modifier
                 day.halfHours.forEachIndexed { i, cost ->
                     val x = step * (i + 0.5f)
                     // Only as much of the column as there is
-                    val overnight = minOf(cost, day.overnight?.halfHourCost ?: 0.0)
-                    drawLine(OvernightAmber, Offset(x, base), Offset(x, y(overnight)), step * 0.8f)
-                    drawLine(SunYellow, Offset(x, y(overnight)), Offset(x, y(cost)), step * 0.8f)
+                    val baseLoad = minOf(cost, day.baseLoad?.halfHourCost ?: 0.0)
+                    drawLine(BaseLoadAmber, Offset(x, base), Offset(x, y(baseLoad)), step * 0.8f)
+                    drawLine(columns, Offset(x, y(baseLoad)), Offset(x, y(cost)), step * 0.8f)
                 }
                 drawAxis(color, count, 2) { tick -> hours.any { it.first == tick } }
             }

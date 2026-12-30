@@ -30,7 +30,7 @@ class HaDashboard(
     /** Every entity on it, to follow */
     val entityIds
         get() = (views.flatMap { view ->
-            listOfNotNull(view.rainEntity, view.energyEntity) + view.cards.flatMap { card -> card.ids.filterNot { isGraphKey(it) || isTapKey(it) } + card.graphs.values.flatMap { graph -> graph.entities.map { it.id } } }
+            listOfNotNull(view.rainEntity, view.energyEntity, view.gasEntity) + view.cards.flatMap { card -> card.ids.filterNot { isGraphKey(it) || isTapKey(it) } + card.graphs.values.flatMap { graph -> graph.entities.map { it.id } } }
         } + conditionIds).distinct()
     val cardCount get() = views.sumOf { it.cards.size }
 
@@ -45,7 +45,7 @@ class HaDashboard(
 }
 
 /** A view (page) of a dashboard: known by its [key], its url path in Home Assistant or else its place; shown by its [icon] where it has one, as Home Assistant does */
-class DashboardView(val key: String, val title: String, val icon: String?, val cards: List<SensorCard>, val combined: Boolean = false, val rainEntity: String? = null, val energyEntity: String? = null, val liveChannels: List<LiveChannel> = emptyList())
+class DashboardView(val key: String, val title: String, val icon: String?, val cards: List<SensorCard>, val combined: Boolean = false, val rainEntity: String? = null, val energyEntity: String? = null, val gasEntity: String? = null, val liveChannels: List<LiveChannel> = emptyList())
 
 /**
  * A heading of a card or of a part of it: Home Assistant's heading card shows an [icon] before it,
@@ -142,6 +142,7 @@ fun parseDashboard(config: JSONObject?, states: Map<String, String?>? = null): H
             liveChannels = channels.mapNotNull { id -> LiveChannel.entries.firstOrNull { it.id == id } }.distinct(),
             rainEntity = options?.string("rain_entity")?.takeIf { it.startsWith("sensor.") },
             energyEntity = options?.string("energy_entity")?.takeIf { it.startsWith("sensor.") },
+            gasEntity = options?.string("gas_entity")?.takeIf { it.startsWith("sensor.") },
         ).takeIf { it.cards.isNotEmpty() }
     }
     return HaDashboard(views, names, skipped.toList(), conditionIds, config.takeIf { states == null && conditionIds.isNotEmpty() })

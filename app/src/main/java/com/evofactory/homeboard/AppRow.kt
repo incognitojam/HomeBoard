@@ -198,7 +198,7 @@ internal fun AppRow(
     val listState = rememberLazyListState()
     val grid = rememberLazyGridState()
     val mixed = board != null
-    val energyOpens = rememberEnergyDays(board, connection).isNotEmpty()
+    val energyOpens = rememberFuels(board, connection).isNotEmpty()
     if (mixed) ScrollBackOnHomePress({ !grid.canScrollBackward }) { grid.scrollToItem(0) }
     else ScrollBackOnHomePress(listState)
     val installed = remember(apps, hiddenApps) { (apps + hiddenApps).associateBy { it.key } }

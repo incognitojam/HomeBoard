@@ -81,12 +81,13 @@ class DashboardOverviewTest {
 
     @Test fun fiveActionsKeepTheOverviewAndSubscribeToTheOptionalForecast() {
         val config = config(5)
-        config.getJSONArray("views").getJSONObject(0).getJSONObject("homeboard").put("rain_entity", "sensor.forecast").put("energy_entity", "sensor.week")
+        config.getJSONArray("views").getJSONObject(0).getJSONObject("homeboard").put("rain_entity", "sensor.forecast").put("energy_entity", "sensor.week").put("gas_entity", "sensor.gas_week")
         val board = parseDashboard(config)!!
-        assertTrue("sensor.forecast" in board.entityIds)
+        assertTrue(board.entityIds.containsAll(listOf("sensor.forecast", "sensor.week", "sensor.gas_week")))
         val layout = board.visible(emptyMap()).views.single().overview()!!
         assertEquals("sensor.forecast", layout.rainEntity)
         assertEquals("sensor.week", layout.energyEntity)
+        assertEquals("sensor.gas_week", layout.gasEntity)
         assertEquals("demo_5", layout.actions.taps[4]?.service)
         assertNull(parseDashboard(config(6))!!.views.single().overview())
     }
@@ -227,13 +228,16 @@ class DashboardOverviewTest {
 
     @Test fun energyDaysAreWholeOnesOldestFirst() {
         fun day(date: String, count: Int = 48, extra: String = "") = """{"date":"$date","kwh":9.6,"cost":2.9,"unit_rate":0.25,"standing_charge":0.5,
-            "overnight_w":200,"always_on_cost":1.2,"half_hours":${List(count) { 0.05 }}$extra}"""
+            "base_load_w":200,"base_load_cost":1.2,"half_hours":${List(count) { 0.05 }}$extra}"""
         fun days(vararg list: String) = energyDays(HaEntity("sensor.week", "2030-01-02", JSONObject("""{"homeboard_days":[${list.joinToString()}]}""")))
         val week = days(day("2030-01-02"), day("2030-01-01"), day("2030-01-03", 12), day("soon"), "null")
         assertEquals(listOf("2030-01-01", "2030-01-02"), week.map { it.date.toString() })
         // 200 W for half an hour is 0.1 kWh
-        assertEquals(0.025, week.last().overnight!!.halfHourCost, 1e-9)
-        assertNull(days(day("2030-01-02", extra = ""","overnight_w":null""").replaceFirst(""""overnight_w":200,""", "")).single().overnight)
+        assertEquals(0.025, week.last().baseLoad!!.halfHourCost, 1e-9)
+        // Never the overnight average in its place
+        assertNull(days(day("2030-01-02", extra = ""","overnight_w":200,"always_on_cost":1.2""").replaceFirst(""""base_load_w":200,""", "")).single().baseLoad)
+        assertEquals(0.25, week.last().unitRate!!, 0.0)
+        assertNull(days(day("2030-01-02").replace(""""unit_rate":0.25,""", "")).single().unitRate)
         assertEquals(7, days(*Array(9) { day("2030-01-0${it + 1}") }).size)
         assertEquals(emptyList<EnergyDay>(), energyDays(HaEntity("sensor.week", "No data yet", JSONObject())))
         assertEquals(emptyList<EnergyDay>(), energyDays(null))

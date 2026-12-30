@@ -77,6 +77,7 @@ internal class DashboardOverview(
     val weather: String,
     val rainEntity: String?,
     val energyEntity: String?,
+    val gasEntity: String?,
     val liveChannels: List<LiveChannel>,
     val indoor: List<Reading>,
     val heating: HeatingButton?,
@@ -137,7 +138,7 @@ internal fun DashboardView.overview(): DashboardOverview? {
     if (switches.size !in 1..5 || !list.ids.take(switches.size).all(::isHaToggle)) return null
     if (groups["indoor"]?.size != 2 || groups["cost"]?.size != 2 || heating.size > 1 || groups["summary"].orEmpty().size > 1) return null
     return DashboardOverview(
-        weather.singleOrNull() ?: return null, rainEntity, energyEntity, liveChannels, groups.getValue("indoor"), heating.singleOrNull(),
+        weather.singleOrNull() ?: return null, rainEntity, energyEntity, gasEntity, liveChannels, groups.getValue("indoor"), heating.singleOrNull(),
         groups["summary"]?.single(), groups.getValue("cost"),
         groups["notice"].orEmpty(), grid, list,
     )
@@ -156,9 +157,9 @@ internal fun Overview(
     entry: FocusRequester, overviewFocus: OverviewFocus, modifier: Modifier,
 ) {
     // The energy card opens once there are days to show
-    val days = rememberEnergyDays(board, connection)
+    val fuels = rememberFuels(board, connection)
     var energyOpen by remember { mutableStateOf(false) }
-    if (energyOpen && days.isNotEmpty()) EnergyDialog(days) { energyOpen = false }
+    if (energyOpen && fuels.isNotEmpty()) EnergyDialog(fuels) { energyOpen = false }
     val heatingButton = overviewFocus.button.takeIf { board.heating != null }
     Column(modifier) {
         val panel = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
@@ -171,7 +172,7 @@ internal fun Overview(
                             this.up = up
                             down = overviewFocus.tiles
                             left = FocusRequester.Cancel
-                            right = if (days.isEmpty()) entry else overviewFocus.energy
+                            right = if (fuels.isEmpty()) entry else overviewFocus.energy
                         })
                     } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MdiIcon(board.indoor.first().symbol(connection), size = 24.dp, color = board.indoor.last().color(connection))
@@ -181,7 +182,7 @@ internal fun Overview(
             }
             Column(Modifier.weight(25f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val size = Modifier.weight(3f).fillMaxWidth()
-                if (days.isEmpty()) EnergyCard(board.costs, connection, size.then(panel))
+                if (fuels.isEmpty()) EnergyCard(board.costs, connection, size.then(panel))
                 else Surface(
                     onClick = { energyOpen = true },
                     modifier = size.focusRequester(overviewFocus.energy).focusProperties {
@@ -200,7 +201,7 @@ internal fun Overview(
                 // Energy takes the whole column while the dashboard hides the summary
                 if (board.summary != null) CollectionCard(board.summary, connection, Modifier.weight(2f).fillMaxWidth().then(panel))
             }
-            Box(Modifier.weight(31f)) { OverviewLights(board.switches, connection, up, entry, if (days.isEmpty()) heatingButton else overviewFocus.energy) }
+            Box(Modifier.weight(31f)) { OverviewLights(board.switches, connection, up, entry, if (fuels.isEmpty()) heatingButton else overviewFocus.energy) }
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 40.dp, max = 60.dp), contentAlignment = Alignment.Center) {
             val status = haStatusMessage(connection)
@@ -298,9 +299,11 @@ private fun NoticeStrip(notices: List<Reading>, connection: HaConnection) {
     }
 }
 
+internal val GasBlue = Color(0xFF82D5FF)
+
 private fun energyIcon(symbol: String): Pair<Int?, Color> = when (symbol.substringAfter(':')) {
     "flash" -> R.drawable.ic_energy_bolt to SunYellow
-    "fire", "gas-burner", "meter-gas" -> R.drawable.ic_gas_flame to Color(0xFF82D5FF)
+    "fire", "gas-burner", "meter-gas" -> R.drawable.ic_gas_flame to GasBlue
     else -> null to Color(0xFFFFAD77)
 }
 
