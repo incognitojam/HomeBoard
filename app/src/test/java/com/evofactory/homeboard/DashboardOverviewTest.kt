@@ -175,6 +175,13 @@ class DashboardOverviewTest {
         assertEquals(plain.ids, live.ids)
     }
 
+    @Test fun liveTimeSaysHowFarBehindOnceItMatters() {
+        assertEquals("Live", liveTime(-12_000))
+        assertEquals("Live", liveTime(3_999))
+        assertEquals("0:05 behind live", liveTime(5_400))
+        assertEquals("12:07 behind live", liveTime(727_000))
+    }
+
     @Test fun liveLinksSelectOnlyKnownStreams() {
         assertEquals(LiveChannel.NHK, LiveChannel.fromLink("homeboard://live/nhk_world"))
         assertEquals(LiveChannel.RT, LiveChannel.fromLink("homeboard://live/rt"))

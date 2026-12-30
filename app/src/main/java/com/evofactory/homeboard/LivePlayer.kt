@@ -1,7 +1,11 @@
 package com.evofactory.homeboard
 
 import android.content.Intent
+import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.ViewGroup
+import android.view.accessibility.CaptioningManager
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
@@ -20,17 +24,27 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.util.Consumer
+import androidx.core.view.children
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.ui.DefaultTimeBar
+import androidx.media3.ui.PlayerControlView
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.TimeBar
 import androidx.tv.material3.Text
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -71,6 +85,57 @@ internal object LivePlayback {
     }
 }
 
+/** Where playback is, for the player's controls */
+internal fun liveTime(behindMs: Long): String {
+    val seconds = behindMs / 1000
+    // A short wait for data isn't worth a mention
+    return if (seconds < 4) "Live" else "%d:%02d behind live".format(seconds / 60, seconds % 60)
+}
+
+/** Measures how far playback is behind where it started, which is live. Not every stream says what time its pictures are from. */
+private class LiveDelay {
+    private val window = Timeline.Window()
+    private var atStart: Long? = null
+
+    fun started(player: Player) {
+        if (atStart == null) atStart = delay(player, player.currentPosition)
+    }
+
+    fun reset() {
+        atStart = null
+    }
+
+    fun behind(player: Player, position: Long) = atStart?.let { delay(player, position) - it } ?: 0
+
+    private fun delay(player: Player, position: Long): Long {
+        player.currentTimeline.getWindow(player.currentMediaItemIndex, window)
+        return SystemClock.elapsedRealtime() - window.positionInFirstPeriodMs - position
+    }
+}
+
+/** Replaces the controls' position and length, which only count the few minutes a live stream keeps */
+@OptIn(UnstableApi::class)
+private fun PlayerView.showLiveTime(liveDelay: LiveDelay) {
+    val time = findViewById<TextView>(androidx.media3.ui.R.id.exo_position)
+    (time.parent as ViewGroup).children.forEach { it.isVisible = it === time }
+    var scrub: Long? = null
+    fun show() {
+        val player = player ?: return
+        time.text = liveTime(liveDelay.behind(player, scrub ?: player.currentPosition))
+    }
+    findViewById<PlayerControlView>(androidx.media3.ui.R.id.exo_controller).setProgressUpdateListener { _, _ -> show() }
+    findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress).addListener(object : TimeBar.OnScrubListener {
+        override fun onScrubStart(timeBar: TimeBar, position: Long) = onScrubMove(timeBar, position)
+        override fun onScrubMove(timeBar: TimeBar, position: Long) {
+            scrub = position
+            show()
+        }
+        override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
+            scrub = null
+        }
+    })
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
@@ -83,6 +148,7 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
     var playing by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var started by remember { mutableStateOf(false) }
+    val liveDelay = remember { LiveDelay() }
     fun giveUp(why: String = "Unavailable · Back to close") {
         // Closed already, by the user or by an earlier failure
         if (LivePlayback.session !== session) return
@@ -92,6 +158,10 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
             session.backup.invoke(activity.lifecycleScope)
         }
     }
+    fun backToLive() {
+        liveDelay.reset()
+        player?.seekToDefaultPosition()
+    }
     LaunchedEffect(Unit) {
         if (session.backup == null) return@LaunchedEffect
         delay(START_LIMIT_MS)
@@ -100,7 +170,7 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
     LaunchedEffect(retry) {
         if (retry > 0) {
             delay(2000L * retry)
-            player?.seekToDefaultPosition()
+            backToLive()
             player?.prepare()
         }
     }
@@ -126,6 +196,7 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
                     if (state == Player.STATE_READY) {
                         status = null
                         started = true
+                        liveDelay.started(this@apply)
                     }
                     if (state == Player.STATE_ENDED) giveUp("Broadcast ended")
                 }
@@ -141,7 +212,15 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
                     }
                 }
             })
-            setMediaItem(MediaItem.fromUri(session.channel.stream))
+            // GB News marks its captions as on by default: leave them to the captions button and Android's own caption setting
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .setSelectTextByDefault(activity.getSystemService(CaptioningManager::class.java).isEnabled)
+                .build()
+            // Without this the button also lists captions inside the picture, which none of these streams have
+            val extractors = DefaultHlsExtractorFactory(0, /* exposeCea608WhenMissingDeclarations = */ false)
+            setMediaSource(HlsMediaSource.Factory(DefaultDataSource.Factory(activity)).setExtractorFactory(extractors)
+                .createMediaSource(MediaItem.fromUri(session.channel.stream)))
             prepare()
             play()
         }
@@ -165,6 +244,8 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
                 PlayerView(activity).apply {
                     setShowPreviousButton(false)
                     setShowNextButton(false)
+                    setShowSubtitleButton(true)
+                    showLiveTime(liveDelay)
                 }
             }
             LaunchedEffect(Unit) { focus.requestFocus() }
@@ -181,6 +262,8 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
                                 view.dispatchKeyEvent(key)
                             } else if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) {
                                 retry = 0
+                                // Stopped by an error: where it was may no longer be there
+                                if (view.player?.playbackState == Player.STATE_IDLE) backToLive()
                                 view.player?.let { Util.handlePlayPauseButtonAction(it) }
                                 view.showController()
                             }
