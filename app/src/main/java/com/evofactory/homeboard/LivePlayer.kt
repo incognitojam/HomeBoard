@@ -266,6 +266,8 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
                     // Speed, which can't help a live stream, and sound, where NHK lists one track at two qualities
                     findViewById<View>(androidx.media3.ui.R.id.exo_settings).isVisible = false
                     showLiveTime(liveDelay)
+                    // Fading leaves only the bar's line for two seconds, with nothing focused, and keys do nothing
+                    setControllerAnimationEnabled(false)
                     // The button that had focus goes with the controls, and the next key would only bring focus back
                     setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { if (it != View.VISIBLE) focus.requestFocus() })
                 }
@@ -287,10 +289,6 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
                                 // Stopped by an error: where it was may no longer be there
                                 if (view.player?.playbackState == Player.STATE_IDLE) backToLive()
                                 view.player?.let { Util.handlePlayPauseButtonAction(it) }
-                                // While the controls fade, focus is still on the button last used. From hidden, they start on play.
-                                if (!view.isControllerFullyVisible) {
-                                    view.findViewById<PlayerControlView>(androidx.media3.ui.R.id.exo_controller).hideImmediately()
-                                }
                                 view.showController()
                             }
                             true
