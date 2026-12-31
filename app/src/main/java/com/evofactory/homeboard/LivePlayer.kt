@@ -294,7 +294,12 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
                             true
                         }
                         KeyEvent.KEYCODE_BACK -> {
-                            if (key.action == KeyEvent.ACTION_UP && !key.isCanceled) onClose()
+                            if (key.action == KeyEvent.ACTION_UP && !key.isCanceled) {
+                                // Before the first picture, and once the stream has stopped, the controls show by themselves
+                                val state = view.player?.playbackState
+                                val watching = started && (state == Player.STATE_READY || state == Player.STATE_BUFFERING)
+                                if (watching && view.isControllerFullyVisible) view.hideController() else onClose()
+                            }
                             true
                         }
                         else -> if (view.hasFocus()) false else view.dispatchKeyEvent(key)
