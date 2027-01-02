@@ -26,8 +26,9 @@ internal object DashboardCache {
             if (saved.optInt("login") == server.hashCode()) connection.restore(saved)
         } catch (_: IOException) {
             // None saved yet
-        } catch (e: JSONException) {
-            AppLog.w(TAG, "Couldn't read the saved dashboards", e)
+        } catch (_: JSONException) {
+            // Without the error, which quotes the file: it can hold a map of where home is
+            AppLog.w(TAG, "Couldn't read the saved dashboards")
         }
     }
 
@@ -64,7 +65,8 @@ internal fun savedDashboards(
     fun forecasts(all: Map<String, List<HaForecast>>) = JSONObject(all.mapValues { (_, list) -> JSONArray(list.map { it.json }) })
     return JSONObject()
         .put("dashboards", JSONObject(configs))
-        .put("entities", JSONObject(entities.mapValues { (_, entity) ->
+        // Where people are isn't kept: it would be out of date, and it's private
+        .put("entities", JSONObject(entities.filterValues { !it.attributes.has("travellers") }.mapValues { (_, entity) ->
             JSONObject().put("s", entity.state).put("a", entity.attributes).putOpt("name", entity.entityName).putOpt("area", entity.area)
         }))
         .put("hourly", forecasts(hourly))

@@ -51,6 +51,32 @@ Each sensor lists up to seven full days in its `homeboard_days` attribute, with 
 
 `cost` includes the standing charge and `half_hours` doesn't. `half_hours` starts at midnight and needs the whole day: 48 values, or 46 or 50 when the clocks change. The last three are optional: the price of a kWh, and the base load, the average power in the day's quietest half hours, in watts with what it costs over a whole day. The chart marks the base load when it has all three.
 
+## HomeBoard One map of who's on the way
+
+In the combined dashboard view, add `"way_entity": "sensor.example_on_the_way"` and a `way_map` to `homeboard`. While the sensor lists anyone, a map of where they are takes the place of the energy and summary cards.
+
+The sensor's `travellers` attribute has an entry for each person, and is empty when nobody is coming:
+
+```json
+[{"name": "Alex", "with": ["Car"], "stage": "route", "route": "M99", "text": "Alex is heading this way",
+  "eta": 1893456000, "eta_to": "home", "seen": 1893455190, "latitude": 50.0, "longitude": -1.0,
+  "route_ahead": [[50.0, -1.0], [50.01, -1.02]]}]
+```
+
+`stage` is `route` or `near`, `route` is a road number or `train`, and `eta_to` is `home` or the name of a station. `eta` and `seen` are Unix seconds. `eta`, `eta_to` and `route` can be null. The card shows `text` as it is, and leaves out anyone not seen for 15 minutes.
+
+The map is a flat drawing with its shapes as SVG paths, so the TV doesn't download any map tiles:
+
+```json
+{"version": 1, "width": 1000, "height": 600, "lon0": -1.5, "lat0": 50.3, "x_per_degree_lon": 1800, "y_per_degree_lat": 3100,
+ "land": "M100 0L1000 0L1000 600L100 600Z", "water": "", "rail": "M1000 500L130 205",
+ "roads": {"motorway": "M1000 400L300 345", "trunk": "", "primary": "", "secondary": ""},
+ "home": [150, 262], "station": [130, 205], "labels": [{"text": "M99", "x": 650, "y": 372, "kind": "road"}, {"text": "J3", "x": 575, "y": 378, "kind": "junction"}],
+ "attribution": "© OpenStreetMap contributors"}
+```
+
+`lon0` and `lat0` are its top left corner. `station` is optional. A label's `kind` is `place`, `junction`, or `road` for a road's number, shown as a sign. Labels with the same text show once, at the first one with room, so list a road's number at a few points along it.
+
 ## HomeBoard One art screensaver
 
 Landscape paintings and Japanese prints from the [Cleveland Museum of Art's open access collection](https://www.clevelandart.org/open-access), with a clock. With the combined dashboard view, it also shows the weather, the view's notices, the heating button while its sensor sets `homeboard_icon_color`, and the summary tile. Any button ends it.

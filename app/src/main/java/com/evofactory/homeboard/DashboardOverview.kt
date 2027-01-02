@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -38,6 +40,7 @@ import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
 import org.json.JSONArray
+import org.json.JSONObject
 
 internal val OverviewColors = AppColorScheme.copy(
     surface = Color(0xFF132234), surfaceVariant = Color(0xFF223346),
@@ -71,6 +74,8 @@ internal class OverviewFocus {
     val button = FocusRequester()
     val energy = FocusRequester()
     val tiles = FocusRequester()
+    /** While a map has the energy card's place */
+    var energyHidden by mutableStateOf(false)
 }
 
 internal class DashboardOverview(
@@ -78,6 +83,8 @@ internal class DashboardOverview(
     val rainEntity: String?,
     val energyEntity: String?,
     val gasEntity: String?,
+    val wayEntity: String?,
+    val wayMap: JSONObject?,
     val liveChannels: List<LiveChannel>,
     val indoor: List<Reading>,
     val heating: HeatingButton?,
@@ -138,7 +145,7 @@ internal fun DashboardView.overview(): DashboardOverview? {
     if (switches.size !in 1..5 || !list.ids.take(switches.size).all(::isHaToggle)) return null
     if (groups["indoor"]?.size != 2 || groups["cost"]?.size != 2 || heating.size > 1 || groups["summary"].orEmpty().size > 1) return null
     return DashboardOverview(
-        weather.singleOrNull() ?: return null, rainEntity, energyEntity, gasEntity, liveChannels, groups.getValue("indoor"), heating.singleOrNull(),
+        weather.singleOrNull() ?: return null, rainEntity, energyEntity, gasEntity, wayEntity, wayMap, liveChannels, groups.getValue("indoor"), heating.singleOrNull(),
         groups["summary"]?.single(), groups.getValue("cost"),
         groups["notice"].orEmpty(), grid, list,
     )
@@ -161,6 +168,21 @@ internal fun Overview(
     var energyOpen by remember { mutableStateOf(false) }
     if (energyOpen && fuels.isNotEmpty()) EnergyDialog(fuels) { energyOpen = false }
     val heatingButton = overviewFocus.button.takeIf { board.heating != null }
+    // The dashboard is read again for every change of a condition, but its map stays the same object
+    val map = remember(board.wayMap) { WayMap.of(board.wayMap) }
+    val waySensor = board.wayEntity?.takeIf { map != null && connection.status == HaStatus.Connected }?.let { connection.entities[it] }
+    val known = remember(waySensor) { travellers(waySensor) }
+    val now = rememberNow(known)
+    val travellers = seenLately(known, now)
+    val wayWanted = map != null && travellers.isNotEmpty() && !energyOpen
+    var energyFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(wayWanted) {
+        // Before the card goes, or the selection would go with it
+        if (wayWanted && energyFocused) overviewFocus.tiles.requestFocus()
+        overviewFocus.energyHidden = wayWanted
+    }
+    val wayShown = wayWanted && overviewFocus.energyHidden
+    val energyOpens = fuels.isNotEmpty() && !wayShown
     Column(modifier) {
         val panel = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -172,7 +194,7 @@ internal fun Overview(
                             this.up = up
                             down = overviewFocus.tiles
                             left = FocusRequester.Cancel
-                            right = if (fuels.isEmpty()) entry else overviewFocus.energy
+                            right = if (energyOpens) overviewFocus.energy else entry
                         })
                     } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MdiIcon(board.indoor.first().symbol(connection), size = 24.dp, color = board.indoor.last().color(connection))
@@ -180,12 +202,13 @@ internal fun Overview(
                     }
                 }
             }
-            Column(Modifier.weight(25f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (map != null && wayShown) WayCard(map, travellers, now, Modifier.weight(30f).fillMaxHeight())
+            else Column(Modifier.weight(25f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val size = Modifier.weight(3f).fillMaxWidth()
                 if (fuels.isEmpty()) EnergyCard(board.costs, connection, size.then(panel))
                 else Surface(
                     onClick = { energyOpen = true },
-                    modifier = size.focusRequester(overviewFocus.energy).focusProperties {
+                    modifier = size.onFocusChanged { energyFocused = it.isFocused }.focusRequester(overviewFocus.energy).focusProperties {
                         this.up = up
                         down = overviewFocus.tiles
                         left = heatingButton ?: FocusRequester.Cancel
@@ -201,7 +224,7 @@ internal fun Overview(
                 // Energy takes the whole column while the dashboard hides the summary
                 if (board.summary != null) CollectionCard(board.summary, connection, Modifier.weight(2f).fillMaxWidth().then(panel))
             }
-            Box(Modifier.weight(31f)) { OverviewLights(board.switches, connection, up, entry, if (fuels.isEmpty()) heatingButton else overviewFocus.energy) }
+            Box(Modifier.weight(if (wayShown) 26f else 31f)) { OverviewLights(board.switches, connection, up, entry, if (energyOpens) overviewFocus.energy else heatingButton) }
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 40.dp, max = 60.dp), contentAlignment = Alignment.Center) {
             val status = haStatusMessage(connection)
