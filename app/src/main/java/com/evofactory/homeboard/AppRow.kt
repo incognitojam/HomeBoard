@@ -173,9 +173,12 @@ fun AppRowSpace(modifier: Modifier = Modifier, content: @Composable () -> Unit) 
     }
 }
 
+private const val ChannelsKey = "channel:channels"
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AppRow(
+    onChannels: () -> Unit,
     apps: List<InstalledApp>,
     hiddenApps: List<InstalledApp>,
     showHidden: Boolean,
@@ -202,7 +205,7 @@ internal fun AppRow(
     if (mixed) ScrollBackOnHomePress({ !grid.canScrollBackward }) { grid.scrollToItem(0) }
     else ScrollBackOnHomePress(listState)
     val installed = remember(apps, hiddenApps) { (apps + hiddenApps).associateBy { it.key } }
-    val channels = remember(board) { board?.channelKeys().orEmpty() }
+    val channels = remember(board) { board?.channelKeys().orEmpty() + ChannelsKey }
     val liveTiles = remember(board) { board?.liveChannels.orEmpty().associateBy { it.key } }
     val actionKeys = remember(channels) { channels - liveTiles.keys }
     val tiles = remember(apps, channels, channelSlots) { mixedTiles(apps.map { it.key }, channels, channelSlots) }
@@ -420,6 +423,18 @@ internal fun AppRow(
             Box(Modifier.size(tileWidth, tileHeight)) {
                 if (app != null) {
                     AppTile(app, moving, key in hiddenKeys, { context.launch(app) }, longClick, cellModifier)
+                } else if (key == ChannelsKey) {
+                    Card(
+                        onClick = onChannels,
+                        onLongClick = longClick,
+                        modifier = cellModifier.fillMaxSize().artworkFocus(null, Color(0xffe9f4fa), 4.dp, enabled = !moving),
+                        scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f),
+                        border = CardDefaults.border(focusedBorder = Border.None),
+                    ) {
+                        Box(Modifier.fillMaxSize().background(Color(0xffe9f4fa)), contentAlignment = Alignment.Center) {
+                            Text("Channels", color = Color(0xff264460), style = MaterialTheme.typography.titleLarge)
+                        }
+                    }
                 } else if (board != null) {
                     if (live != null) {
                         LiveTile(live, cellModifier.fillMaxSize(), longClick)
@@ -438,7 +453,7 @@ internal fun AppRow(
                 }
                 if (menuFor == key) {
                     ContextMenu(
-                        title = app?.label ?: live?.title ?: board?.actions?.labels?.get(actionIndex),
+                        title = if (key == ChannelsKey) "Channels" else app?.label ?: live?.title ?: board?.actions?.labels?.get(actionIndex),
                         actions = menuActions(key),
                         onDismiss = {
                             menuFor = null

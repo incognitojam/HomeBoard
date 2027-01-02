@@ -1,0 +1,9 @@
+The globe uses NASA Earth Observatory's Blue Marble: Next Generation with
+Topography, July 2004. Imagery by Reto Stöckli, NASA Goddard Space Flight
+Center. The global map and the B1 and C1 tiles were cropped, resampled
+and recolored for the display. The terrain stays fixed as forecasts change.
+https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography/
+
+Coastlines and lakes were masked with Natural Earth's public-domain
+1:10 million Land and Lakes datasets.
+https://www.naturalearthdata.com/downloads/10m-physical-vectors/

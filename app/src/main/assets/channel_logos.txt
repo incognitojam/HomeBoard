@@ -1,0 +1,20 @@
+Station logos from Wikimedia Commons, used to identify the broadcasters.
+The SVG files were rendered as PNGs. The GB News PNG is unchanged.
+
+NHK World-Japan TV
+https://commons.wikimedia.org/wiki/File:NHK_World-Japan_TV.svg
+
+RT
+https://commons.wikimedia.org/wiki/File:Russia-today-logo.svg
+
+Sky News
+https://commons.wikimedia.org/wiki/File:Sky_News_2018.svg
+
+GB News
+https://commons.wikimedia.org/wiki/File:GB-News-Logo.png
+
+Euronews
+https://commons.wikimedia.org/wiki/File:Euronews_Logo_2025.svg
+
+BBC iPlayer horizontal logo, from the BBC's October 2012 performance report, page 1.
+https://downloads.bbc.co.uk/mediacentre/iplayer/iplayer-performance-oct12.pdf

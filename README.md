@@ -20,7 +20,29 @@ data:
     tag: example_timer
 ```
 
-Popups appear silently for six seconds over other apps, fullscreen live playback and Ambient Mode. Returning to the dashboard dismisses them. Messages received there stay silent and never pop up later. Reuse the tag to update a message or send `message: clear_notification` with the same tag to clear it. Passive messages and Home Assistant's general persistent notifications don't pop up. Delivery requires a live connection.
+Popups appear silently for six seconds over other apps, Channels, fullscreen live playback and Ambient Mode. Returning to the dashboard dismisses them. Messages received there stay silent and never pop up later. Reuse the tag to update a message or send `message: clear_notification` with the same tag to clear it. Passive messages and Home Assistant's general persistent notifications don't pop up. Delivery requires a live connection.
+
+## Channels
+
+Select **Channels** in the HomeBoard tiles and press OK. This becomes your home screen, even after a restart. To switch back, press OK on **HomeBoard** on the first page. Arrange or hide apps in HomeBoard and Channels follows the same order.
+
+Use the arrows to move, crossing a side edge to turn the page. Press OK for a preview and OK again to start. In a preview, Left selects **Menu**. Moving past either button browses other previews. Back returns to the grid. The round buttons jump to live TV and apps.
+
+After five minutes the menu and forecast dim. Press an arrow, OK or Back once to wake them. While they have focus, Channels defers the screensaver until the TV’s standby timeout or 30 idle minutes, whichever comes first.
+
+**Forecast Channel** uses HomeBoard’s Home Assistant weather, or London if none is set up. Press Right for **Home city**, choose a city and press OK. Up from the first row lets you switch back to **Home Assistant**. Use Up and Down to browse forecasts, Left for hourly readings and OK for the globe. On the globe, move with the arrows, press OK for city details and Right to save that city. Back closes details and opens globe controls.
+
+City forecasts and the globe request the same public city centres for everyone. Your choice stays on the TV. [Open-Meteo](https://open-meteo.com/) readings are cached for an hour, rounded and mapped to weather symbols under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The free service is for [non-commercial use](https://open-meteo.com/en/terms). See [map credits](app/src/main/assets/globe_sources.txt) and [station logos](app/src/main/assets/channel_logos.txt).
+
+Channels is silent by default. For a private build, put your own recordings in `app/localChannels/raw/` before building. Git ignores this folder. Keep the resulting APK private. Building with `-PpublicRelease` excludes the folder.
+
+| Screen | Looping music | Short effects |
+| --- | --- | --- |
+| Menu | `menu_music.ogg` | `menu_focus.wav`, `menu_page.wav`, `menu_open.wav`, `menu_back.wav`, `menu_start.wav`, `menu_decide.wav`, `home_menu_open.wav` (return) |
+| Forecast | `forecast_music.ogg`, `forecast_night.ogg` | `forecast_banner.wav`, `forecast_open.wav`, `forecast_page.wav`, `forecast_back.wav`, `forecast_focus.wav`, `forecast_button.wav` |
+| Globe | `forecast_globe_day.ogg`, `forecast_globe_night.ogg` | Shares forecast effects |
+
+For an opening sound, use `ident_` followed by `nhk`, `rt`, `sky`, `gb`, `euronews`, `iplayer`, `netflix`, `youtube`, `itvx`, `four`, `spotify`, `jellyfin`, `plex`, `disney` or `prime` and a `.wav` extension. For a full video preview with its own audio, use `banner_iplayer.mp4` or `banner_itvx.mp4` (H.264 and AAC).
 
 ## HomeBoard One live channels
 
@@ -108,7 +130,7 @@ Cameras, Home Assistant and Frigate are all optional. Without them, HomeBoard is
 
 ## Privacy
 
-There's no account, no analytics and no HomeBoard server. The app connects to the addresses you enter, to other TVs on your network when you transfer settings, to wherever your other apps keep the pictures of the shows in Continue Watching, and to the Cleveland Museum of Art if you use the art screensaver. Your Home Assistant password isn't stored: the TV keeps a login you can revoke from your Home Assistant profile.
+There's no account, no analytics and no HomeBoard server. The app connects to the addresses you enter, to other TVs on your network when you transfer settings, to wherever your other apps keep the pictures of the shows in Continue Watching, to the Cleveland Museum of Art if you use the art screensaver, and to Open-Meteo for [Channels](#channels) city forecasts and the globe. Your Home Assistant password isn't stored: the TV keeps a login you can revoke from your Home Assistant profile.
 
 ## Requirements
 

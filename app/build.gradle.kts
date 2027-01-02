@@ -18,8 +18,8 @@ android {
         applicationId = "io.github.incognitojam.homeboard"
         minSdk = 28 // Android 9
         targetSdk = 36
-        versionCode = 102
-        versionName = "1.3.0-one.57"
+        versionCode = 103
+        versionName = "1.3.0-one.58"
         buildConfigField("long", "BUILD_TIME", "${System.currentTimeMillis()}L")
     }
 
@@ -36,6 +36,9 @@ android {
             }
         }
     }
+
+    if (!project.hasProperty("publicRelease")) sourceSets["main"].res.directories.add("localChannels")
+    testOptions.unitTests.isIncludeAndroidResources = true
 
     buildTypes {
         release {
@@ -68,6 +71,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("org.conscrypt:conscrypt-android:2.8.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16.1")
     // Android's own org.json is only a stub in unit tests
     testImplementation("org.json:json:20250517")
 }

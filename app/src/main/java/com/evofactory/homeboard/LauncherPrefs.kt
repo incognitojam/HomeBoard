@@ -12,6 +12,18 @@ import androidx.core.content.edit
 class LauncherPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
 
+    var channels: Boolean
+        get() = prefs.getBoolean("channels", false)
+        set(value) = prefs.edit { putBoolean("channels", value) }
+
+    var channelReturn: String?
+        get() = prefs.getString("channel_return", null)
+        set(value) = prefs.edit { putString("channel_return", value) }
+
+    var forecastCity: String?
+        get() = prefs.getString("forecast_city", null)
+        set(value) = prefs.edit { putString("forecast_city", value) }
+
     /** Package names of visible apps, in row order */
     var order: List<String>
         get() = readList("order")

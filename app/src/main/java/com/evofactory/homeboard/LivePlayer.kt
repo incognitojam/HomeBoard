@@ -8,7 +8,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.CaptioningManager
 import android.widget.TextView
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -25,7 +24,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.util.Consumer
 import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
@@ -84,8 +82,9 @@ internal object LivePlayback {
         session = null
     }
 
-    fun openFrom(intent: Intent) {
-        if (intent.action == Intent.ACTION_VIEW) LiveChannel.fromLink(intent.dataString)?.let { open(it) }
+    fun openFrom(intent: Intent): LiveChannel? {
+        if (intent.action != Intent.ACTION_VIEW) return null
+        return LiveChannel.fromLink(intent.dataString)?.also { open(it) }
     }
 }
 
@@ -151,8 +150,8 @@ private fun PlayerView.showLiveTime(liveDelay: LiveDelay) {
 
 @OptIn(UnstableApi::class)
 @Composable
-internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
-    val activity = LocalActivity.current as ComponentActivity
+internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit, onFocusLost: () -> Unit = onClose) {
+    val activity = LocalActivity.current as MainActivity
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var status by remember { mutableStateOf<String?>("Connecting…") }
 
@@ -189,10 +188,6 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
         }
     }
     DisposableEffect(activity) {
-        val home = Consumer<Intent> {
-            if (it.hasCategory(Intent.CATEGORY_HOME)) onClose()
-        }
-        activity.addOnNewIntentListener(home)
         val stream = ExoPlayer.Builder(activity).build().apply {
             setAudioAttributes(AudioAttributes.DEFAULT, true)
             addListener(object : Player.Listener {
@@ -202,7 +197,7 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
                 }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                     if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
-                        onClose()
+                        onFocusLost()
                     }
                     // Paused until the stream dropped what comes after the part already loaded: that part would play, then jump
                     if (playWhenReady && bufferedPosition < 0) backToLive()
@@ -246,8 +241,7 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
         player = stream
         MainActivity.dashboardVisible.value = false
         onDispose {
-            MainActivity.dashboardVisible.value = MainActivity.inFront
-            activity.removeOnNewIntentListener(home)
+            activity.updateDashboardVisibility()
             player = null
             stream.release()
         }
@@ -305,7 +299,10 @@ internal fun LivePlayer(session: LivePlayback.Session, onClose: () -> Unit) {
                         else -> if (view.hasFocus()) false else view.dispatchKeyEvent(key)
                     }
                 }.focusable(),
-                onRelease = { it.player = null },
+                onRelease = {
+                    it.setControllerVisibilityListener(null as PlayerView.ControllerVisibilityListener?)
+                    it.player = null
+                },
                 update = {
                     it.player = player
                     it.setShowSubtitleButton(captions)

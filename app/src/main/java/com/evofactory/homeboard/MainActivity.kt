@@ -45,6 +45,17 @@ import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     private val prefs by lazy { LauncherPrefs(this) }
+    internal var loadForecasts: suspend () -> List<ForecastData> = { GlobeWeather.load() }
+    internal var channels by mutableStateOf<Channels?>(null)
+        private set
+
+    private fun switchLook(enabled: Boolean) {
+        prefs.channels = enabled
+        channels?.release()
+        channels = if (enabled) Channels(this, prefs) { switchLook(false) }.also { it.resume() } else null
+        updateDashboardVisibility()
+    }
+
     private var installed by mutableStateOf<List<InstalledApp>?>(null)
     private var order by mutableStateOf(emptyList<String>())
     private var hidden by mutableStateOf(emptyList<String>())
@@ -112,7 +123,10 @@ class MainActivity : ComponentActivity() {
         haDisplay = prefs.haDisplay
         frigate = prefs.frigate
         // Not when Android restores the launcher with the intent that first started it
-        if (savedInstanceState == null) LivePlayback.openFrom(intent)
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            LivePlayback.openFrom(intent)
+        }
+        if (prefs.channels) channels = Channels(this, prefs) { switchLook(false) }
         setContent {
             val haConnection = rememberHaConnection(haServer, haEntities, haDisplay.dashboards, haDeviceNameChosen)
             var overview by remember { mutableStateOf(haConnection.overview(haDisplay)) }
@@ -126,6 +140,13 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val all = installed
                     val visible = remember(all, order, hidden) { all?.let { arrange(it, order, hidden) } }
+                    channels?.let { look ->
+                        val weather = if (haServer.isSet) haConnection.overview(haDisplay)?.weather
+                            ?: haConnection.dashboard(haDisplay.dashboard)?.entityIds?.firstOrNull(::isHaWeather)
+                            ?: haEntities.firstOrNull(::isHaWeather) else null
+                        look.Content(visible, haConnection, weather)
+                        return@Surface
+                    }
                     val hiddenApps = remember(all, hidden) {
                         all?.let { apps -> hidden.mapNotNull { key -> apps.find { it.key == key } } }
                     }
@@ -225,6 +246,7 @@ class MainActivity : ComponentActivity() {
                         if (!combined) Spacer(Modifier.height(EdgePadding - TileGrowRoom))
                         AppRowSpace {
                             if (visible != null && hiddenApps != null) AppRow(
+                                onChannels = { switchLook(true) },
                                 apps = visible,
                                 hiddenApps = hiddenApps,
                                 showHidden = showHidden,
@@ -241,11 +263,9 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onReorder = { keys ->
                                     saveOrder(keys.filterNot { it.startsWith("channel:") })
-                                    if (combined) {
-                                        channelSlots = channelSlots + keys.withIndex().filter { it.value.startsWith("channel:") }
-                                            .associate { it.value to it.index }
-                                        prefs.channelSlots = channelSlots
-                                    }
+                                    channelSlots = channelSlots + keys.withIndex().filter { it.value.startsWith("channel:") }
+                                        .associate { it.value to it.index }
+                                    prefs.channelSlots = channelSlots
                                 },
                                 board = overview,
                                 connection = haConnection,
@@ -407,9 +427,13 @@ class MainActivity : ComponentActivity() {
                             onDismiss = { pingOpen = false },
                         )
                     }
-                    // Last, to cover any dialog left open
-                    LivePlayback.session?.let { session ->
-                        key(session) { LivePlayer(session, LivePlayback::close) }
+                }
+                // Last, to cover any dialog left open
+                LivePlayback.session?.let { session ->
+                    key(session) {
+                        val look = channels
+                        if (look == null) LivePlayer(session, LivePlayback::close)
+                        else LivePlayer(session, { look.closePlayer() }, { look.closePlayer(resumeAudio = false) })
                     }
                 }
             }
@@ -530,13 +554,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        LivePlayback.openFrom(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            channels?.home() ?: LivePlayback.close()
+        } else {
+            LivePlayback.openFrom(intent)?.let { channels?.playing(it) }
+        }
+    }
+
+    internal fun updateDashboardVisibility() {
+        dashboardVisible.value = inFront && channels == null && LivePlayback.session == null
     }
 
     override fun onResume() {
         super.onResume()
+        channels?.resume()
         inFront = true
-        dashboardVisible.value = true
+        updateDashboardVisibility()
         HaPopupService.sync(this)
         // The home override may have switched itself off meanwhile
         updateReplaceHome()
@@ -551,6 +584,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        channels?.pause()
         super.onPause()
         inFront = false
         dashboardVisible.value = false
@@ -561,12 +595,19 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        channels?.release()
         super.onDestroy()
         running = false
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        channels?.onWindowFocusChanged(hasFocus)
+    }
+
     // The remote's Exit shows the screensaver at once; buttons not known here are logged, to find what a remote sends
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (channels?.dispatchKeyEvent(event) == true) return true
         val code = event.keyCode
         if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0 && code !in KnownKeys) {
             AppLog.i("Keys", "Button ${android.view.KeyEvent.keyCodeToString(code)} (key code $code, scan code ${event.scanCode}) from ${event.device?.name ?: "an unknown device"}")
