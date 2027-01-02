@@ -59,9 +59,11 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
@@ -427,12 +429,13 @@ internal fun AppRow(
                     Card(
                         onClick = onChannels,
                         onLongClick = longClick,
-                        modifier = cellModifier.fillMaxSize().artworkFocus(null, Color(0xffe9f4fa), 4.dp, enabled = !moving),
+                        modifier = cellModifier.fillMaxSize().artworkFocus(null, Color(0xfff1f3f4), 4.dp, enabled = !moving),
                         scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f),
                         border = CardDefaults.border(focusedBorder = Border.None),
                     ) {
-                        Box(Modifier.fillMaxSize().background(Color(0xffe9f4fa)), contentAlignment = Alignment.Center) {
-                            Text("Channels", color = Color(0xff264460), style = MaterialTheme.typography.titleLarge)
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                            Image(painterResource(R.drawable.channels_banner), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+                            Text("Channels", Modifier.padding(bottom = 14.dp), color = Color(0xff264460), fontSize = 16.sp, lineHeight = 18.sp)
                         }
                     }
                 } else if (board != null) {
