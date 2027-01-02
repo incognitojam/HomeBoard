@@ -557,8 +557,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
-            channels?.home() ?: LivePlayback.close()
+        if (intent.hasCategory(Intent.CATEGORY_HOME) || intent.action == RETURN_TO_CHANNELS) {
+            channels?.home(fromMenu = intent.action == RETURN_TO_CHANNELS) ?: LivePlayback.close()
         } else {
             LivePlayback.openFrom(intent)?.let { channels?.playing(it) }
         }

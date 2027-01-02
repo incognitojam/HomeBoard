@@ -37,6 +37,7 @@ internal class Channels(
     // A reboot starts a new visit, even if the TV last shut down inside an app.
     private val boot = Settings.Global.getInt(activity.contentResolver, Settings.Global.BOOT_COUNT, 0)
     private var destination = prefs.channelReturn?.takeIf { it.startsWith("$boot:") }?.substringAfter(':')?.ifEmpty { null }
+    private var returnCue = if (destination != null && activity.intent.action == RETURN_TO_CHANNELS) Cue.BOOT else Cue.BACK
     private var apps: List<InstalledApp>? = null
     private var wakeKey: Int? = null
     private val idleLock = createIdleLock()
@@ -107,7 +108,8 @@ internal class Channels(
         if (leavingPreview) audio.play(Cue.BACK)
     }
 
-    fun home() {
+    fun home(fromMenu: Boolean = false) {
+        if (fromMenu && destination != null) returnCue = Cue.BOOT
         wakeMenu()
         if (LivePlayback.session != null) return closePlayer()
         if (destination != null || menu.returning && menu.progress(uptimeMillis()) > 0) return
@@ -147,7 +149,8 @@ internal class Channels(
     fun uncover() {
         if (!menu.holding || board.onReturn != null) return
         activity.window.decorView.removeCallbacks(fallback)
-        returnToMenu(fade = false)
+        // From the HOME Menu the screen is black, not the held artwork
+        returnToMenu(fade = returnCue == Cue.BOOT)
     }
 
     // Start the clock only when the player is gone and the first frame can actually draw.
@@ -158,9 +161,10 @@ internal class Channels(
             destination = null
             prefs.channelReturn = null
             if (resumeAudio) {
-                audio.arrive(Cue.BACK)
+                audio.arrive(returnCue)
                 audio.enter(returning = true)
             }
+            returnCue = Cue.BACK
         }
         board.invalidate()
     }
@@ -381,6 +385,8 @@ internal class ChannelView(context: Context, val menu: ChannelMenu) : FrameLayou
             renderer.present(canvas, width, height)
             return
         }
+        // Not while held: the closing app would show again, still fading out above us
+        if (!menu.holding) HomeOverrideService.uncoverGrid?.let { post(it) }
         beginReturn()
         val now = uptimeMillis()
         renderer.draw(canvas, width, height, menu, now, System.currentTimeMillis(), video.picture)

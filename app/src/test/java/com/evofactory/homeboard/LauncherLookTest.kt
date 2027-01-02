@@ -1,5 +1,6 @@
 package com.evofactory.homeboard
 
+import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
@@ -16,6 +17,8 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.KeyEvent.*
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.AndroidUiFrameClock
 import androidx.compose.ui.platform.WindowRecomposerPolicy
@@ -35,6 +38,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowMediaPlayer
+import org.robolectric.util.ReflectionHelpers.ClassParameter
+import org.robolectric.util.ReflectionHelpers.callInstanceMethod
 import org.robolectric.util.ReflectionHelpers.getField
 import java.time.Duration
 
@@ -154,11 +159,11 @@ class LauncherLookTest {
         assertEquals(app, shadowOf(this).nextStartedActivity.component)
     }
 
-    private fun MainActivity.checkReturn(key: String) {
+    private fun MainActivity.checkReturn(key: String, cue: String = "menu_back") {
         val look = channels!!
         val audio = getField<ChannelAudio>(look, "audio")
         val pool = getField<SoundPool?>(audio, "pool")?.let { shadowOf(it) }
-        val id = resources.getIdentifier("menu_back", "raw", packageName)
+        val id = resources.getIdentifier(cue, "raw", packageName)
         if (id != 0) pool!!.notifyResourceLoaded(id, true)
         val menu = board!!.menu
         frame()
@@ -246,6 +251,190 @@ class LauncherLookTest {
                 }
                 assertFalse(menu.holding)
                 assertNull(prefs.channelReturn)
+            }
+        }
+    }
+
+    private fun withHelper(test: HomeOverrideService.() -> Unit) {
+        val service = Robolectric.buildService(HomeOverrideService::class.java).create()
+        try {
+            callInstanceMethod<Unit>(service.get(), "onServiceConnected")
+            service.get().test()
+        } finally {
+            service.destroy()
+        }
+    }
+
+    private val HomeOverrideService.overlay get() = getField<HomeMenu?>(this, "menu")
+
+    private fun HomeOverrideService.key(code: Int, duration: Long = 40): Boolean {
+        fun send(action: Int, elapsed: Long) = callInstanceMethod<Boolean>(this, "onKeyEvent",
+            ClassParameter.from(KeyEvent::class.java, KeyEvent(100, 100 + elapsed, action, code, 0)))
+        val down = send(ACTION_DOWN, 0)
+        // Android repeats a key it only saw go down
+        return send(ACTION_UP, duration).also { assertEquals(down, it) }
+    }
+
+    @Test fun homeMenuOverAnApp() {
+        prefs.channels = true
+        withHelper {
+            val manager = shadowOf(getSystemService(AudioManager::class.java))
+            val pool = shadowOf(getField<SoundPool>(getField<HomeMenuAudio>(this, "audio"), "pool"))
+            val effects = listOf("home_menu_open", "menu_focus", "home_menu_close")
+                .map { resources.getIdentifier(it, "raw", packageName) }.filter { it != 0 }
+            effects.forEach { pool.notifyResourceLoaded(it, true) }
+            assertTrue(key(KEYCODE_HOME, 1500))
+            assertNull(overlay)
+            assertTrue(shadowOf(this).globalActionsPerformed.isEmpty())
+            assertTrue(key(KEYCODE_HOME))
+            advance(80)
+            fun draw(): Bitmap {
+                val image = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(image)
+                canvas.drawColor(0xff457596.toInt())
+                overlay!!.layout(0, 0, 960, 540)
+                overlay!!.draw(canvas)
+                return image
+            }
+            val opening = draw()
+            advance(300)
+            val selected = draw()
+            assertFalse(selected.sameAs(opening))
+            assertTrue(key(KEYCODE_MEDIA_PLAY_PAUSE))
+            for (code in listOf(KEYCODE_VOLUME_UP, KEYCODE_POWER)) assertFalse(key(code))
+            assertTrue(key(KEYCODE_DPAD_RIGHT))
+            val keep = draw()
+            assertFalse(selected.sameAs(keep))
+            assertTrue(key(KEYCODE_DPAD_CENTER))
+            advance(120)
+            assertFalse(keep.sameAs(draw()))
+            advance(120)
+            assertNull(overlay)
+            assertEquals(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT, manager.lastAbandonedAudioFocusRequest.focusGain)
+            effects.forEach { assertTrue(pool.wasResourcePlayed(it)) }
+            assertFalse(key(KEYCODE_DPAD_LEFT))
+            for (code in listOf(KEYCODE_BACK, KEYCODE_HOME)) {
+                assertTrue(key(KEYCODE_HOME))
+                advance(300)
+                assertTrue(key(code))
+                advance(250)
+                assertNull(overlay)
+            }
+            assertNull(shadowOf(context).nextStartedActivity)
+        }
+    }
+
+    @Test fun homeMenuStopsOnSleepDreamOrAppExit() {
+        prefs.channels = true
+        withHelper {
+            for (action in listOf(Intent.ACTION_SCREEN_OFF, Intent.ACTION_DREAMING_STARTED)) {
+                assertTrue(key(KEYCODE_HOME))
+                context.sendBroadcast(Intent(action))
+                advance(50)
+                assertNull(overlay)
+            }
+            val window = AccessibilityWindowInfo.obtain()
+            shadowOf(window).setType(AccessibilityWindowInfo.TYPE_APPLICATION)
+            shadowOf(window).setId(5)
+            shadowOf(this).setWindows(listOf(window))
+            assertTrue(key(KEYCODE_HOME))
+            advance(100)
+            shadowOf(this).setWindows(emptyList())
+            onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+            assertNull(overlay)
+        }
+    }
+
+    @Test fun homeMenuRespectsNormalLookAndCrashGuard() {
+        withHelper {
+            assertFalse(key(KEYCODE_HOME))
+            prefs.catchHomeKey = true
+            assertTrue(key(KEYCODE_HOME))
+            assertNull(overlay)
+            assertNull(shadowOf(context).nextStartedActivity.action)
+            prefs.channels = true
+            assertTrue(key(KEYCODE_HOME, 1500))
+            assertNull(overlay)
+            assertNull(shadowOf(context).nextStartedActivity.action)
+            prefs.overrideLaunches = 3
+            assertTrue(key(KEYCODE_HOME))
+            advance(50)
+            key(KEYCODE_DPAD_CENTER)
+            advance(400)
+            assertTrue(prefs.replaceHomeAutoOff)
+            assertFalse(key(KEYCODE_HOME))
+            assertNull(overlay)
+            assertTrue(shadowOf(this).globalActionsPerformed.contains(AccessibilityService.GLOBAL_ACTION_HOME))
+        }
+    }
+
+    private fun HomeOverrideService.chooseReturn(): Intent {
+        assertTrue(key(KEYCODE_HOME))
+        advance(300)
+        assertNotNull(overlay)
+        val id = resources.getIdentifier("home_goto_menu", "raw", packageName)
+        val pool = shadowOf(getField<SoundPool>(getField<HomeMenuAudio>(this, "audio"), "pool"))
+        if (id != 0) pool.notifyResourceLoaded(id, true)
+        assertTrue(key(KEYCODE_DPAD_CENTER))
+        advance(400)
+        if (id != 0) assertTrue(pool.wasResourcePlayed(id))
+        assertNotNull(overlay)
+        return shadowOf(context).nextStartedActivity.also { assertEquals(RETURN_TO_CHANNELS, it.action) }
+    }
+
+    @Test fun homeMenuFallsBackIfTheLaunchNeverArrives() {
+        prefs.channels = true
+        withHelper {
+            chooseReturn()
+            advance(2100)
+            assertNull(overlay)
+            assertTrue(shadowOf(this).globalActionsPerformed.contains(AccessibilityService.GLOBAL_ACTION_HOME))
+        }
+    }
+
+    @Test fun homeMenuReturnsToStoppedLauncher() {
+        prefs.channels = true
+        start().use { activity ->
+            activity.get().launchVideo()
+            activity.pause().stop()
+            withHelper {
+                val intent = chooseReturn()
+                activity.restart().start().newIntent(intent).resume()
+                activity.get().frame()
+                advance(50)
+                assertNotNull("covered while the app fades out", overlay)
+                activity.get().checkReturn(app.packageName, "menu_start")
+                assertNull(overlay)
+            }
+        }
+    }
+
+    @Test fun homeMenuReturnsAfterActivityLoss() {
+        prefs.channels = true
+        start().use { it.get().launchVideo() }
+        withHelper {
+            start(chooseReturn()).use {
+                it.get().checkReturn(app.packageName, "menu_start")
+                assertNull(overlay)
+            }
+        }
+    }
+
+    @Test fun homeMenuOverLiveStream() {
+        prefs.channels = true
+        start(link).use { activity ->
+            withHelper {
+                val watching = LivePlayback.session
+                assertTrue(key(KEYCODE_HOME))
+                advance(300)
+                assertTrue(key(KEYCODE_BACK))
+                advance(250)
+                assertSame(watching, LivePlayback.session)
+                activity.newIntent(chooseReturn())
+                advance(100)
+                assertNull(LivePlayback.session)
+                activity.get().checkReturn(LiveChannel.SKY.key, "menu_start")
+                assertNull(overlay)
             }
         }
     }

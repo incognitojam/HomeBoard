@@ -28,6 +28,8 @@ Select **Channels** in the HomeBoard tiles and press OK. This becomes your home 
 
 Use the arrows to move, crossing a side edge to turn the page. Press OK for a preview and OK again to start. In a preview, Left selects **Menu**. Moving past either button browses other previews. Back returns to the grid. The round buttons jump to live TV and apps.
 
+For the **HOME Menu**, enable **HomeBoard One Helper** in the TV’s Accessibility settings. If HomeBoard is already your default home app, leave both Home button options in HomeBoard settings off. Tap Home over an app or live stream. Press OK to **Return to Channels**, or choose **Keep watching**, press Back or tap Home again to dismiss the menu. The Helper asks playback to pause while the menu is open. Some apps keep playing. With the Helper off, Home goes straight to your default home screen.
+
 After five minutes the menu and forecast dim. Press an arrow, OK or Back once to wake them. While they have focus, Channels defers the screensaver until the TV’s standby timeout or 30 idle minutes, whichever comes first.
 
 **Forecast Channel** uses HomeBoard’s Home Assistant weather, or London if none is set up. Press Right for **Home city**, choose a city and press OK. Up from the first row lets you switch back to **Home Assistant**. Use Up and Down to browse forecasts, Left for hourly readings and OK for the globe. On the globe, move with the arrows, press OK for city details and Right to save that city. Back closes details and opens globe controls.
@@ -38,7 +40,8 @@ Channels is silent by default. For a private build, put your own recordings in `
 
 | Screen | Looping music | Short effects |
 | --- | --- | --- |
-| Menu | `menu_music.ogg` | `menu_focus.wav`, `menu_page.wav`, `menu_open.wav`, `menu_back.wav` (including returns), `menu_start.wav`, `menu_decide.wav` |
+| Menu | `menu_music.ogg` | `menu_focus.wav`, `menu_page.wav`, `menu_open.wav`, `menu_back.wav` (Back and direct returns), `menu_start.wav`, `menu_decide.wav` |
+| HOME Menu | — | `home_menu_open.wav`, `menu_focus.wav`, `home_menu_close.wav`, `home_goto_menu.wav`, then `menu_start.wav` on arrival |
 | Forecast | `forecast_music.ogg`, `forecast_night.ogg` | `forecast_banner.wav`, `forecast_open.wav`, `forecast_page.wav`, `forecast_back.wav`, `forecast_focus.wav`, `forecast_button.wav` |
 | Globe | `forecast_globe_day.ogg`, `forecast_globe_night.ogg` | Shares forecast effects |
 
