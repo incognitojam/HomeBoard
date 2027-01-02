@@ -31,6 +31,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Date
 
 private val words = Regex("[\\p{L}\\p{M}]+")
+private const val FORGET_MS = 2 * 60_000L
 
 private fun messageFingerprints(notes: List<ScreensaverNotice>): Set<String> {
     val digest = MessageDigest.getInstance("SHA-256")
@@ -64,13 +65,21 @@ internal fun MessageBoard(
         }
     }
     val fingerprints = remember(notes) { messageFingerprints(notes) }
-    LaunchedEffect(menu.messages, overview != null, fingerprints) {
+    val status = if (configured) haStatusMessage(connection) else "Set up Home Assistant"
+    val live = overview != null && connection.status == HaStatus.Connected
+    LaunchedEffect(menu.messages, overview != null, live, fingerprints) {
         val seen = prefs.seenMessages
         if (menu.messages && overview != null && seen != fingerprints) prefs.seenMessages = fingerprints
         val unread = !menu.messages && !seen.containsAll(fingerprints)
         if (menu.unread != unread) {
             menu.unread = unread
             view.invalidate()
+        }
+        // What has gone is forgotten, or the next parcel in the same words wouldn't be new. Not at once, as
+        // everything goes for a moment when Home Assistant restarts.
+        if (live && !menu.messages && !fingerprints.containsAll(seen)) {
+            delay(FORGET_MS)
+            prefs.seenMessages = seen intersect fingerprints
         }
     }
     val moving by remember(view) { derivedStateOf { view.slide.value > 0f } }
@@ -125,8 +134,8 @@ internal fun MessageBoard(
                 Text(date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")), color = ink, fontSize = 22.sp)
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (notes.isEmpty()) {
-                    Text(if (configured) "No messages" else "Set up Home Assistant", color = ink, fontSize = 25.sp)
+                if (status != null || notes.isEmpty()) {
+                    Text(status ?: "No messages", color = ink, fontSize = 25.sp)
                 } else {
                     Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = 30.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {

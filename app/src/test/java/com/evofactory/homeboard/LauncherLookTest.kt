@@ -432,6 +432,42 @@ class LauncherLookTest {
             update(washer, "Finished")
             assertTrue(it.get().board!!.menu.unread)
         }
+        prefs.seenMessages = emptySet()
+        start().use {
+            val menu = it.get().apply { bind() }.board!!.menu
+            fun read() {
+                while (menu.shortcut != Shortcut.Messages) it.get().press(if (menu.shortcut == null) KEYCODE_DPAD_DOWN else KEYCODE_DPAD_RIGHT)
+                it.get().press(KEYCODE_DPAD_CENTER)
+                advance(450)
+                it.get().onBackPressedDispatcher.onBackPressed()
+                advance(450)
+                assertFalse(menu.unread)
+            }
+            read()
+            // Gone for a moment, as when Home Assistant restarts
+            dashboard.value = overview(washer)
+            advance(30_000)
+            dashboard.value = overview(washer, parcel)
+            advance(150)
+            assertFalse(menu.unread)
+            // The next parcel, in the same words
+            dashboard.value = overview(washer)
+            advance(130_000)
+            dashboard.value = overview(washer, parcel)
+            advance(150)
+            assertTrue(menu.unread)
+            it.get().press(KEYCODE_DPAD_CENTER)
+            advance(450)
+            val notes = it.get().frame()
+            connection.status = HaStatus.Offline
+            advance(150)
+            val offline = it.get().frame()
+            assertFalse(notes.sameAs(offline))
+            dashboard.value = overview()
+            connection.status = HaStatus.Connected
+            advance(150)
+            assertFalse("offline isn't the same as no messages", offline.sameAs(it.get().frame()))
+        }
     }
 
     @Test fun channelsUsesTheSavedOrderAndSkipsHiddenApps() {
