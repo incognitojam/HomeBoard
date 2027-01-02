@@ -7,12 +7,15 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.provider.Settings
 import android.util.LruCache
 import android.widget.Toast
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.applyCanvas
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toBitmap
 import org.json.JSONArray
@@ -89,10 +92,22 @@ fun loadTileImage(context: Context, app: InstalledApp): TileImage? {
     val activity = runCatching { pm.getActivityInfo(app.component, 0) }.getOrNull() ?: return null
     // ComponentInfo.loadBanner falls back to the application's banner
     val image = activity.loadBanner(pm)
-        ?.let { TileImage(it.toBitmap(width = 320, height = 180).let { b -> if (app.key in OffCentreBanners) b.centred() else b }.asImageBitmap(), isBanner = true) }
+        ?.let { TileImage(it.bannerBitmap(320, 180).let { b -> if (app.key in OffCentreBanners) b.centred() else b }.asImageBitmap(), isBanner = true) }
         ?: TileImage(activity.loadIcon(pm).toBitmap(width = 160, height = 160).asImageBitmap(), isBanner = false)
     tileImageCache.put(app.key, image)
     return image
+}
+
+/** Android rounds an adaptive banner's corners off. Tiles have a shape of their own, so it's drawn whole. */
+internal fun Drawable.bannerBitmap(width: Int, height: Int): Bitmap {
+    if (this !is AdaptiveIconDrawable) return toBitmap(width, height)
+    return createBitmap(width, height).applyCanvas {
+        for (layer in listOfNotNull(background, foreground)) {
+            // Each layer is half as large again as what shows of it
+            layer.setBounds(-width / 4, -height / 4, width + width / 4, height + height / 4)
+            layer.draw(this)
+        }
+    }
 }
 
 // Apps whose banner is a logo against one edge of a plain background

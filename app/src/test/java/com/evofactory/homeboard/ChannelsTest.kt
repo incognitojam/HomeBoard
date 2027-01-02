@@ -555,4 +555,10 @@ class ChannelsTest {
         assertEquals(Outlook.Tomorrow, screen.page)
         assertEquals(0f, screen.dip(0f))
     }
+
+    @Test fun adaptiveBannersKeepTheirCorners() {
+        val background = android.graphics.drawable.ColorDrawable(0xff102030.toInt())
+        val banner = android.graphics.drawable.AdaptiveIconDrawable(background, null).bannerBitmap(320, 180)
+        for (x in listOf(0, 319)) for (y in listOf(0, 90, 179)) assertEquals(0xff102030.toInt(), banner.getPixel(x, y))
+    }
 }
