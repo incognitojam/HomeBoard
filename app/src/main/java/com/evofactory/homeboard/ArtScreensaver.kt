@@ -8,11 +8,14 @@ import android.graphics.Rect
 import android.os.SystemClock
 import android.service.dreams.DreamService
 import android.text.format.DateFormat
+import android.view.WindowManager.LayoutParams
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -31,6 +34,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -43,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
@@ -53,6 +58,7 @@ import androidx.tv.material3.Text
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -68,6 +74,9 @@ import kotlin.math.roundToInt
 private const val TAG = "ArtScreensaver"
 private const val SLIDE_MS = 120_000L
 private const val FADE_MS = 3_000
+// Android starts drawing what's below only now, and that takes time from the fade: shorter ones jump
+private const val WAKE_DELAY_MS = 50
+private const val WAKE_FADE_MS = 350
 
 /**
  * A screensaver of paintings and prints, with the time and what the Home layout's dashboard has to
@@ -102,6 +111,22 @@ class ArtScreensaver : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
         super.onDreamingStarted()
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
         showing = this
+    }
+
+    /** Fades out over what's below, which Android draws again once the screensaver is ending */
+    override fun onWakeUp() {
+        lifecycleScope.launch(AndroidUiDispatcher.Main) {
+            animate(1f, 0f, animationSpec = tween(WAKE_FADE_MS, WAKE_DELAY_MS, LinearEasing)) { opacity, _ ->
+                window?.run {
+                    attributes.alpha = opacity
+                    // The next press is for what's below, and waits for it
+                    attributes.flags = attributes.flags or LayoutParams.FLAG_NOT_FOCUSABLE
+                    // Attributes set on the window alone do nothing in a screensaver
+                    windowManager.updateViewLayout(decorView, attributes)
+                }
+            }
+            super.onWakeUp()
+        }
     }
 
     override fun onDreamingStopped() {
