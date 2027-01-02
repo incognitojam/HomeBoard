@@ -1,6 +1,8 @@
 package com.evofactory.homeboard
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.os.PowerManager
 import android.os.SystemClock.uptimeMillis
@@ -88,10 +90,18 @@ internal class Channels(
             }
         }
         ForecastSource(menu, activity.loadForecasts, connection, weather)
+        val tiles = remember(visible) {
+            visible?.let {
+                val settings = activity.packageManager.resolveActivity(
+                    Intent(Settings.ACTION_SETTINGS), PackageManager.MATCH_DEFAULT_ONLY,
+                )?.activityInfo?.packageName
+                it.filterNot { app -> app.key == settings }
+            }
+        }
         SideEffect {
-            if (visible != null && apps != visible) {
-                apps = visible
-                menu.refresh(visible, uptimeMillis(), destination)
+            if (tiles != null && apps != tiles) {
+                apps = tiles
+                menu.refresh(tiles, uptimeMillis(), destination)
                 if (menu.opening && LivePlayback.session == null) audio.sync()
                 loadBanners()
             }
@@ -228,6 +238,21 @@ internal class Channels(
         audio.release()
     }
 
+    private fun openSettings() {
+        if (destination != null) return
+        audio.leave()
+        rememberReturn("settings:${menu.selected}")
+        try {
+            activity.openSystemSettings()
+        } catch (e: RuntimeException) {
+            AppLog.w("Channels", "TV settings unavailable", e)
+        }
+        handoff = activity.lifecycleScope.launch {
+            delay(1000)
+            returnToMenu()
+        }
+    }
+
     private fun startChannel() {
         val press = menu.startingAt
         handoff = activity.lifecycleScope.launch {
@@ -282,7 +307,7 @@ internal class Channels(
         val preview = menu.opening
         val start = menu.start
         val pending = menu.startingAt
-        menu.press(code, uptimeMillis(), repeated, switchHome, ::startChannel)
+        menu.press(code, uptimeMillis(), repeated, switchHome, ::openSettings, ::startChannel)
         if (page != menu.page) loadBanners()
         val cue = when {
             pending != menu.startingAt -> Cue.START
@@ -322,7 +347,7 @@ internal class Channels(
                     // Navigation wins over the animation. OK or Back just lands on the tile.
                     uncover()
                     board.beginReturn()
-                    menu.reset(uptimeMillis())
+                    if (menu.shortcut == null) menu.reset(uptimeMillis())
                     when (event.keyCode) {
                         KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_CENTER,
                         KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {

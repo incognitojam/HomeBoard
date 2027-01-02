@@ -13,7 +13,7 @@ internal const val START_MS = 2050L
 internal const val START_FADE_MS = 333L
 internal const val FORECAST = 0
 
-internal enum class Shortcut { TV, Apps }
+internal enum class Shortcut { Settings, Apps }
 
 /** The highlighted slot is also the destination of the return animation. */
 internal class ChannelMenu {
@@ -49,6 +49,7 @@ internal class ChannelMenu {
     var holding = false
         private set
     private var fadeReturn = true
+    private var zoomReturn = true
     private var closedAt = -10000L
     private var cancelledFade = 0f
     private var pageTime = -10000L
@@ -82,10 +83,11 @@ internal class ChannelMenu {
         val key = restore ?: key()
         revision++
         apps = installed
-        val index = (0 until size).firstOrNull { key(it) == key }
+        val settingsSlot = restore?.takeIf { it.startsWith("settings:") }?.substringAfter(':')?.toIntOrNull()
+        val index = settingsSlot?.coerceIn(0, size - 1) ?: (0 until size).firstOrNull { key(it) == key }
         if (index == null) reset(now)
         selected = index ?: selected.coerceAtMost(size - 1)
-        if (apps.isEmpty() && shortcut == Shortcut.Apps) shortcut = Shortcut.TV
+        if (settingsSlot != null) shortcut = Shortcut.Settings
         pageTime = -10000L
         oldPage = page.toFloat()
         previous = -1
@@ -110,9 +112,12 @@ internal class ChannelMenu {
     }
 
     fun returnToGrid(now: Long, hold: Boolean = false, fade: Boolean = true) {
+        val settings = shortcut == Shortcut.Settings
         reset(now)
+        if (settings) shortcut = Shortcut.Settings
         holding = hold
-        fadeReturn = fade
+        zoomReturn = !settings
+        fadeReturn = fade || settings
         closedAt = now
         returning = true
     }
@@ -123,13 +128,14 @@ internal class ChannelMenu {
     fun bannerAge(now: Long) = (if (opening) now else focusTime) - bannerAt
 
     fun progress(now: Long): Float {
+        if (returning && !zoomReturn) return 0f
         if (holding) return 1f
         val elapsed = if (opening) now - openedAt else OPEN_MS - (now - closedAt)
         return (elapsed / OPEN_MS.toFloat()).coerceIn(0f, 1f)
     }
 
     fun startFade(now: Long): Float {
-        if (returning && fadeReturn) return 1f - ease((now - closedAt) / 150f)
+        if (returning && fadeReturn) return if (holding) 1f else 1f - ease((now - closedAt) / 150f)
         val press = startingAt ?: return cancelledFade * ease(progress(now))
         return (1f - (START_MS - (now - press)) / START_FADE_MS.toFloat()).coerceIn(0f, 1f)
     }
@@ -172,8 +178,10 @@ internal class ChannelMenu {
         return true
     }
 
-    /** Only a fresh press on the fully opened Start button may hand off to another activity or player. */
-    fun press(code: Int, now: Long, repeat: Boolean = false, switchHome: () -> Unit = {}, launch: () -> Unit = {}) {
+    fun press(
+        code: Int, now: Long, repeat: Boolean = false,
+        switchHome: () -> Unit = {}, settings: () -> Unit = {}, launch: () -> Unit = {},
+    ) {
         val ok = code == KEYCODE_DPAD_CENTER || code == KEYCODE_ENTER || code == KEYCODE_NUMPAD_ENTER
         if (ok && repeat) return
         forecast?.let {
@@ -214,12 +222,13 @@ internal class ChannelMenu {
         if (progress(now) > 0f) return
         if (shortcut != null) {
             when {
+                ok && shortcut == Shortcut.Settings -> settings()
                 ok -> {
-                    select(if (shortcut == Shortcut.TV) 1 else firstApp, now)
+                    select(firstApp, now)
                     shortcut = null
                 }
-                left -> shortcut = Shortcut.TV
-                right && apps.isNotEmpty() -> shortcut = Shortcut.Apps
+                left -> shortcut = Shortcut.Settings
+                right -> shortcut = Shortcut.Apps
                 code == KEYCODE_DPAD_UP -> shortcut = null
             }
             return
@@ -244,7 +253,7 @@ internal class ChannelMenu {
             code == KEYCODE_DPAD_UP && row > 0 -> select(selected - 4, now)
             code == KEYCODE_DPAD_DOWN -> {
                 if (row < 2 && selected - col + 4 < size) select(minOf(selected + 4, size - 1), now)
-                else shortcut = if (col < 2 || apps.isEmpty()) Shortcut.TV else Shortcut.Apps
+                else shortcut = if (col < 2) Shortcut.Settings else Shortcut.Apps
             }
         }
     }

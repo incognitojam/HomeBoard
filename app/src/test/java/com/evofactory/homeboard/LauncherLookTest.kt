@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock.uptimeMillis
+import android.provider.Settings
 import android.view.Choreographer
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -192,6 +193,115 @@ class LauncherLookTest {
         if (id != 0) assertEquals(1, pool!!.getResourcePlaybacks(id).size)
         press(KEYCODE_DPAD_CENTER)
         assertTrue(menu.opening)
+    }
+
+    private fun installSettings() {
+        val settings = ComponentName("example.controls", "Panel")
+        installApp(settings, "Device options")
+        shadowOf(context.packageManager).addIntentFilterForActivity(settings,
+            IntentFilter(Settings.ACTION_SETTINGS).apply { addCategory(Intent.CATEGORY_DEFAULT) })
+        prefs.installedApps = loadInstalledApps(context)
+        assertTrue(prefs.installedApps.any { it.component == settings })
+        prefs.channels = true
+    }
+
+    @Test fun settingsButtonReplacesOnlyTheSystemHandler() {
+        installSettings()
+        start().use {
+            val activity = it.get()
+            val menu = activity.board!!.menu
+            assertEquals(listOf(app), (0 until menu.size).mapNotNull { menu.app(it)?.component })
+            activity.frame()
+            advance(500)
+            val grid = activity.frame()
+            repeat(2) { activity.press(KEYCODE_DPAD_DOWN) }
+            assertEquals(Shortcut.Settings, menu.shortcut)
+            assertFalse(grid.sameAs(activity.frame()))
+            activity.press(KEYCODE_DPAD_CENTER)
+            assertEquals(Settings.ACTION_SETTINGS, shadowOf(activity).nextStartedActivity.action)
+            assertFalse(menu.opening)
+        }
+        prefs.channels = false
+        prefs.order = listOf("example.controls", app.packageName)
+        start().use {
+            it.get().press(KEYCODE_DPAD_CENTER)
+            assertEquals("example.controls", shadowOf(it.get()).nextStartedActivity.component?.packageName)
+        }
+    }
+
+    @Test fun settingsAndAppsAreReachableWithoutAnyApps() {
+        installSettings()
+        prefs.hidden = listOf(app.packageName)
+        start().use {
+            val activity = it.get()
+            val menu = activity.board!!.menu
+            assertEquals(menu.homeBoard + 1, menu.size)
+            repeat(2) { activity.press(KEYCODE_DPAD_DOWN) }
+            assertEquals(Shortcut.Settings, menu.shortcut)
+            activity.press(KEYCODE_DPAD_RIGHT)
+            assertEquals(Shortcut.Apps, menu.shortcut)
+            activity.press(KEYCODE_DPAD_LEFT)
+            assertEquals(Shortcut.Settings, menu.shortcut)
+        }
+    }
+
+    private fun MainActivity.openSettingsFromPageTwo() {
+        press(KEYCODE_PAGE_DOWN)
+        advance(PAGE_SLIDE_MS)
+        press(KEYCODE_DPAD_DOWN)
+        val menu = board!!.menu
+        assertEquals(1, menu.page)
+        assertEquals(Shortcut.Settings, menu.shortcut)
+        press(KEYCODE_DPAD_CENTER)
+        assertEquals(Settings.ACTION_SETTINGS, shadowOf(this).nextStartedActivity.action)
+    }
+
+    private fun MainActivity.checkSettingsReturn(boot: Boolean) {
+        val menu = board!!.menu
+        val audio = getField<ChannelAudio>(channels!!, "audio")
+        val pool = getField<SoundPool?>(audio, "pool")?.let { shadowOf(it) }
+        val id = resources.getIdentifier(if (boot) "menu_start" else "menu_back", "raw", packageName)
+        if (id != 0) pool!!.notifyResourceLoaded(id, true)
+        val held = frame()
+        advance(40)
+        assertTrue(menu.holding)
+        assertTrue(held.sameAs(frame()))
+        assertEquals(1f, menu.startFade(uptimeMillis()))
+        if (id != 0) assertFalse(pool!!.wasResourcePlayed(id))
+        onEnterAnimationComplete()
+        frame()
+        advance(75)
+        val middle = frame()
+        assertEquals(0f, menu.progress(uptimeMillis()))
+        assertFalse(middle.sameAs(held))
+        advance(175)
+        assertFalse(middle.sameAs(frame()))
+        assertEquals(1, menu.page)
+        assertEquals(Shortcut.Settings, menu.shortcut)
+        assertNull(prefs.channelReturn)
+        if (id != 0) assertEquals(1, pool!!.getResourcePlaybacks(id).size)
+    }
+
+    @Test fun settingsReturnsByBackHomeAndHomeMenuAfterRecreation() {
+        repeat(6) { installApp(ComponentName("example.player$it", "Player"), "Player $it") }
+        installSettings()
+        for (viaHome in listOf(false, true)) {
+            start().use {
+                it.get().openSettingsFromPageTwo()
+                it.pause().stop().restart().start()
+                if (viaHome) it.newIntent(home)
+                it.resume()
+                it.get().checkSettingsReturn(false)
+            }
+        }
+        start().use { it.get().openSettingsFromPageTwo() }
+        withHelper {
+            start(chooseReturn()).use {
+                assertNotNull(overlay)
+                it.get().checkSettingsReturn(true)
+                assertNull(overlay)
+            }
+        }
     }
 
     @Test fun channelsUsesTheSavedOrderAndSkipsHiddenApps() {

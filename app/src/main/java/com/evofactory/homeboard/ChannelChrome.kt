@@ -88,7 +88,7 @@ internal class ChannelChrome(private val use24Hour: Boolean) {
             meridiem = if (use24Hour) "" else time.takeLast(2)
         }
         drawRect(0f, 0f, WIDTH, HEIGHT, paint.shade(metal))
-        dock(78f, true, menu.shortcut == Shortcut.TV)
+        dock(78f, true, menu.shortcut == Shortcut.Settings)
         dock(776f, false, menu.shortcut == Shortcut.Apps)
         drawRoundRect(160f, 398f, 193f, 441f, 4f, 4f, paint.fill(0xffa4a6a9))
         drawRoundRect(162f, 400f, 190f, 437f, 3f, 3f, paint.fill(0xffeeeeef))
@@ -120,7 +120,7 @@ internal class ChannelChrome(private val use24Hour: Boolean) {
                 if (blink) colon(this, 0f)
             } else {
                 type.textSize = 29f
-                drawText(if (menu.shortcut == Shortcut.TV) "Live TV" else "Apps", 0f, 384f, type.fill(0xff32b8e8))
+                drawText(if (menu.shortcut == Shortcut.Settings) "Settings" else "Apps", 0f, 384f, type.fill(0xff32b8e8))
             }
         }
         type.textSize = 35f
@@ -152,17 +152,21 @@ internal class ChannelChrome(private val use24Hour: Boolean) {
         drawText(meridiem, 92f, 387f, type.fill(0xff99999b))
     }
 
-    private fun Canvas.dock(x: Float, tv: Boolean, focused: Boolean) = withSave {
+    private fun Canvas.dock(x: Float, settings: Boolean, focused: Boolean) = withSave {
         translate(x, 404f)
-        val offset = if (tv) -160f else -54f
+        val offset = if (settings) -160f else -54f
         drawRoundRect(offset, -47f, offset + 214, 55f, 52f, 52f, paint.line(0x22121728, 5f))
         drawRoundRect(offset, -51f, offset + 214, 51f, 51f, 51f, paint.line(0x55ffffff, 4f))
         if (focused) scale(1.12f, 1.12f)
         drawCircle(0f, 0f, 39f, paint.shade(lens))
         drawCircle(0f, 0f, 39f, paint.line(if (focused) 0xff07b9ff else 0xff64c6e5, if (focused) 5f else 2f))
-        if (tv) {
-            type.textSize = 25f
-            drawText("TV", 0f, 9f, type.fill(0xff8a8c8e))
+        if (settings) {
+            drawCircle(0f, 0f, 11f, paint.line(0xff939497, 8f))
+            paint.fill(0xff939497)
+            repeat(8) {
+                drawRoundRect(-3.5f, -19f, 3.5f, -12f, 1.5f, 1.5f, paint)
+                rotate(45f)
+            }
         } else {
             for (i in 0..3) {
                 val left = -18f + i % 2 * 20f

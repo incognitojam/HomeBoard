@@ -26,7 +26,7 @@ Popups appear silently for six seconds over other apps, Channels, fullscreen liv
 
 Select **Channels** in the HomeBoard tiles and press OK. This becomes your home screen, even after a restart. To switch back, press OK on **HomeBoard** on the first page. Arrange or hide apps in HomeBoard and Channels follows the same order.
 
-Use the arrows to move, crossing a side edge to turn the page. Press OK for a preview and OK again to start. In a preview, Left selects **Menu**. Moving past either button browses other previews. Back returns to the grid. The round buttons jump to live TV and apps.
+Use the arrows to move, crossing a side edge to turn the page. Press OK for a preview and OK again to start. In a preview, Left selects **Menu**. Moving past either button browses other previews. Back returns to the grid. Press Down past the last row to reach the round buttons. The left button opens the TV’s **Settings** directly, replacing its tile in Channels. The right button jumps to **Apps**.
 
 For the **HOME Menu**, enable **HomeBoard One Helper** in the TV’s Accessibility settings. If HomeBoard is already your default home app, leave both Home button options in HomeBoard settings off. Tap Home over an app or live stream. Press OK to **Return to Channels**, or choose **Keep watching**, press Back or tap Home again to dismiss the menu. The Helper asks playback to pause while the menu is open. Some apps keep playing. With the Helper off, Home goes straight to your default home screen.
 
