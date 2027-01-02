@@ -80,6 +80,7 @@ class ChannelReturnTest {
             advance(1500)
             controller.restart().start().resume()
             advance(100)
+            activity.onEnterAnimationComplete()
             root.descendants.filterIsInstance<ChannelView>().single().draw(android.graphics.Canvas())
             assertTrue(menu.returning && menu.progress(uptimeMillis()) > 0)
             assertEquals(app.packageName, menu.key())

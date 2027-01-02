@@ -1,7 +1,6 @@
 package com.evofactory.homeboard
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Canvas
 import android.os.PowerManager
 import android.os.SystemClock.uptimeMillis
@@ -71,7 +70,7 @@ internal class Channels(
         menu.reset(uptimeMillis())
         val session = LivePlayback.session
         if (session != null) playing(session.channel)
-        else if (destination == null) audio.arrive(activity.intent.hasCategory(Intent.CATEGORY_HOME))
+        else if (destination == null) audio.arrive(Cue.BOOT)
     }
 
     @Composable
@@ -116,9 +115,10 @@ internal class Channels(
         when {
             menu.forecast != null -> menu.returnToGrid(now)
             menu.opening -> menu.back(now)
-            else -> menu.reset(now)
+            menu.shortcut != null -> menu.reset(now)
+            else -> return
         }
-        audio.arrive(home = true)
+        audio.arrive(Cue.BACK)
         if (board.active) audio.enter()
     }
 
@@ -142,15 +142,23 @@ internal class Channels(
         if (board.active) returnToMenu(resumeAudio)
     }
 
+    private val fallback = Runnable { uncover() }
+
+    fun uncover() {
+        if (!menu.holding || board.onReturn != null) return
+        activity.window.decorView.removeCallbacks(fallback)
+        returnToMenu(fade = false)
+    }
+
     // Start the clock only when the player is gone and the first frame can actually draw.
-    private fun returnToMenu(resumeAudio: Boolean = true) {
+    private fun returnToMenu(resumeAudio: Boolean = true, fade: Boolean = true) {
         board.onReturn = {
             menu.refresh(apps.orEmpty(), uptimeMillis(), destination)
-            menu.returnToGrid(uptimeMillis())
+            menu.returnToGrid(uptimeMillis(), fade = fade)
             destination = null
             prefs.channelReturn = null
             if (resumeAudio) {
-                audio.arrive(home = true)
+                audio.arrive(Cue.BACK)
                 audio.enter(returning = true)
             }
         }
@@ -169,7 +177,17 @@ internal class Channels(
         board.active = true
         wakeMenu()
         if (LivePlayback.session == null) {
-            if (destination != null) returnToMenu() else audio.enter()
+            val key = destination
+            when {
+                key == null -> audio.enter()
+                key.startsWith("channel:") -> returnToMenu()
+                else -> {
+                    // The closing app can still cover us for most of the zoom.
+                    menu.refresh(apps.orEmpty(), uptimeMillis(), key)
+                    menu.returnToGrid(uptimeMillis(), hold = true, fade = false)
+                    activity.window.decorView.postDelayed(fallback, 600)
+                }
+            }
         }
         loadBanners()
         board.invalidate()
@@ -191,6 +209,8 @@ internal class Channels(
     }
 
     fun pause() {
+        activity.window.decorView.removeCallbacks(fallback)
+        board.onReturn = null
         board.active = false
         releaseMenu()
         audio.leave()
@@ -279,7 +299,6 @@ internal class Channels(
 
     fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (LivePlayback.session != null) return false
-        if (board.onReturn != null) return true
         val waking = event.action == KeyEvent.ACTION_DOWN && wakeMenu()
         when (event.keyCode) {
             KeyEvent.KEYCODE_BACK,
@@ -293,6 +312,20 @@ internal class Channels(
                 if (event.keyCode == wakeKey) {
                     if (event.action == KeyEvent.ACTION_UP) wakeKey = null
                     return true
+                }
+                if (menu.holding || board.onReturn != null) {
+                    if (event.action != KeyEvent.ACTION_DOWN) return true
+                    // Navigation wins over the animation. OK or Back just lands on the tile.
+                    uncover()
+                    board.beginReturn()
+                    menu.reset(uptimeMillis())
+                    when (event.keyCode) {
+                        KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                            wakeKey = event.keyCode
+                            return true
+                        }
+                    }
                 }
                 if (event.keyCode == KeyEvent.KEYCODE_BACK) return false
                 if (event.action == KeyEvent.ACTION_DOWN) {
@@ -309,6 +342,10 @@ internal class ChannelView(context: Context, val menu: ChannelMenu) : FrameLayou
     private val renderer = ChannelRenderer(context)
     val video = BannerVideo(this)
     var onReturn: (() -> Unit)? = null
+    fun beginReturn() {
+        onReturn?.invoke()
+        onReturn = null
+    }
     var active = false
     private val idleMs = 5 * 60_000L
     private var dimAt = uptimeMillis() + idleMs
@@ -340,8 +377,7 @@ internal class ChannelView(context: Context, val menu: ChannelMenu) : FrameLayou
             renderer.present(canvas, width, height)
             return
         }
-        onReturn?.invoke()
-        onReturn = null
+        beginReturn()
         val now = uptimeMillis()
         renderer.draw(canvas, width, height, menu, now, System.currentTimeMillis(), video.picture)
         if (now >= dimAt) {

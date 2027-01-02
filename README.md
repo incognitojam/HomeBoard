@@ -38,7 +38,7 @@ Channels is silent by default. For a private build, put your own recordings in `
 
 | Screen | Looping music | Short effects |
 | --- | --- | --- |
-| Menu | `menu_music.ogg` | `menu_focus.wav`, `menu_page.wav`, `menu_open.wav`, `menu_back.wav`, `menu_start.wav`, `menu_decide.wav`, `home_menu_open.wav` (return) |
+| Menu | `menu_music.ogg` | `menu_focus.wav`, `menu_page.wav`, `menu_open.wav`, `menu_back.wav` (including returns), `menu_start.wav`, `menu_decide.wav` |
 | Forecast | `forecast_music.ogg`, `forecast_night.ogg` | `forecast_banner.wav`, `forecast_open.wav`, `forecast_page.wav`, `forecast_back.wav`, `forecast_focus.wav`, `forecast_button.wav` |
 | Globe | `forecast_globe_day.ogg`, `forecast_globe_night.ogg` | Shares forecast effects |
 

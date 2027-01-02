@@ -158,11 +158,21 @@ class LauncherLookTest {
         val look = channels!!
         val audio = getField<ChannelAudio>(look, "audio")
         val pool = getField<SoundPool?>(audio, "pool")?.let { shadowOf(it) }
-        val id = resources.getIdentifier("home_menu_open", "raw", packageName)
+        val id = resources.getIdentifier("menu_back", "raw", packageName)
         if (id != 0) pool!!.notifyResourceLoaded(id, true)
         val menu = board!!.menu
         frame()
         assertEquals(key, menu.key())
+        if (key == app.packageName) {
+            assertTrue(menu.holding)
+            advance(60)
+            assertEquals(1f, menu.progress(uptimeMillis()))
+            assertEquals(0f, menu.startFade(uptimeMillis()))
+            if (id != 0) assertFalse(pool!!.wasResourcePlayed(id))
+            onEnterAnimationComplete()
+            frame()
+        }
+        assertFalse(menu.holding)
         assertTrue(menu.returning)
         assertNull(prefs.channelReturn)
         advance(85)
@@ -211,6 +221,32 @@ class LauncherLookTest {
             advance(350)
             assertNull(screen.earth)
             assertNull(screen.map)
+        }
+    }
+
+    @Test fun uncoveredByTimeoutOrInterruptedByTheRemote() {
+        prefs.channels = true
+        for (key in listOf(null, KEYCODE_DPAD_LEFT, KEYCODE_DPAD_CENTER)) {
+            start().use {
+                val activity = it.get()
+                activity.launchVideo()
+                it.pause().stop().restart().start().resume()
+                val menu = activity.board!!.menu
+                val held = activity.frame()
+                advance(420)
+                assertTrue(held.sameAs(activity.frame()))
+                if (key == null) {
+                    advance(200)
+                    activity.frame()
+                    assertTrue(menu.returning)
+                } else {
+                    activity.press(key)
+                    assertFalse(menu.opening)
+                    assertEquals(if (key == KEYCODE_DPAD_LEFT) "channel:homeboard" else app.packageName, menu.key())
+                }
+                assertFalse(menu.holding)
+                assertNull(prefs.channelReturn)
+            }
         }
     }
 

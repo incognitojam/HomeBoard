@@ -15,7 +15,7 @@ import java.time.LocalTime
 
 internal enum class Cue(val asset: String, val gain: Float = .28f) {
     FOCUS("menu_focus", .70f), PAGE("menu_page", .75f), OPEN("menu_open", .75f),
-    BACK("menu_back", .62f), START("menu_decide", .46f), BOOT("menu_start", .65f), HOME("home_menu_open", .36f),
+    BACK("menu_back", .62f), START("menu_decide", .46f), BOOT("menu_start", .65f),
     FORECAST_BANNER("forecast_banner", .50f), FORECAST_OPEN("forecast_open", .40f),
     FORECAST_FOCUS("forecast_focus", .065f), FORECAST_BUTTON("forecast_button", .14f),
     FORECAST_PAGE("forecast_page", .11f), FORECAST_BACK("forecast_back", .45f),
@@ -124,10 +124,10 @@ internal class ChannelAudio(
         }.build()
 
     // A Home intent can arrive before resume, and SoundPool loads asynchronously at startup.
-    fun arrive(home: Boolean) {
+    fun arrive(cue: Cue) {
         if (stream != 0) pool?.stop(stream)
         stream = 0
-        entry = if (home) Cue.HOME else Cue.BOOT
+        entry = cue
         sync()
     }
 

@@ -44,6 +44,9 @@ internal class ChannelMenu {
         private set
     var bannerAt = -10000L
         private set
+    var holding = false
+        private set
+    private var fadeReturn = true
     private var closedAt = -10000L
     private var cancelledFade = 0f
     private var pageTime = -10000L
@@ -89,6 +92,7 @@ internal class ChannelMenu {
         forecast = null
         opening = false
         returning = false
+        holding = false
         previous = -1
         closedAt = -10000L
         cancelledFade = 0f
@@ -102,8 +106,10 @@ internal class ChannelMenu {
         forecast = ForecastScreen(now, city = forecastCity)
     }
 
-    fun returnToGrid(now: Long) {
+    fun returnToGrid(now: Long, hold: Boolean = false, fade: Boolean = true) {
         reset(now)
+        holding = hold
+        fadeReturn = fade
         closedAt = now
         returning = true
     }
@@ -114,12 +120,13 @@ internal class ChannelMenu {
     fun bannerAge(now: Long) = (if (opening) now else focusTime) - bannerAt
 
     fun progress(now: Long): Float {
+        if (holding) return 1f
         val elapsed = if (opening) now - openedAt else OPEN_MS - (now - closedAt)
         return (elapsed / OPEN_MS.toFloat()).coerceIn(0f, 1f)
     }
 
     fun startFade(now: Long): Float {
-        if (returning) return 1f - ease((now - closedAt) / 150f)
+        if (returning && fadeReturn) return 1f - ease((now - closedAt) / 150f)
         val press = startingAt ?: return cancelledFade * ease(progress(now))
         return (1f - (START_MS - (now - press)) / START_FADE_MS.toFloat()).coerceIn(0f, 1f)
     }

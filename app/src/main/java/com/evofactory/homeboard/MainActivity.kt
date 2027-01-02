@@ -600,6 +600,11 @@ class MainActivity : ComponentActivity() {
         running = false
     }
 
+    override fun onEnterAnimationComplete() {
+        super.onEnterAnimationComplete()
+        channels?.uncover()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         channels?.onWindowFocusChanged(hasFocus)
