@@ -141,9 +141,12 @@ class MainActivity : ComponentActivity() {
                     val all = installed
                     val visible = remember(all, order, hidden) { all?.let { arrange(it, order, hidden) } }
                     channels?.let { look ->
-                        val weather = if (haServer.isSet) haConnection.overview(haDisplay)?.weather
-                            ?: haConnection.dashboard(haDisplay.dashboard)?.entityIds?.firstOrNull(::isHaWeather)
-                            ?: haEntities.firstOrNull(::isHaWeather) else null
+                        val dashboard = haConnection.dashboard(haDisplay.dashboard)
+                        val weather = remember(dashboard, haDisplay, haEntities, haServer.isSet) {
+                            if (haServer.isSet) haConnection.overview(haDisplay)?.weather
+                                ?: dashboard?.entityIds?.firstOrNull(::isHaWeather)
+                                ?: haEntities.firstOrNull(::isHaWeather) else null
+                        }
                         look.Content(visible, haConnection, weather)
                         return@Surface
                     }

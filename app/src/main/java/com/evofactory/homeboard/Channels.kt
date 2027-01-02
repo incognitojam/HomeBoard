@@ -347,11 +347,13 @@ internal class ChannelView(context: Context, val menu: ChannelMenu) : FrameLayou
         onReturn = null
     }
     var active = false
+    private val tick = Runnable { invalidate() }
     private val idleMs = 5 * 60_000L
     private var dimAt = uptimeMillis() + idleMs
 
     fun wake(): Boolean {
         val now = uptimeMillis()
+        invalidate()
         val dimmed = now >= dimAt
         dimAt = now + idleMs
         return dimmed
@@ -363,11 +365,13 @@ internal class ChannelView(context: Context, val menu: ChannelMenu) : FrameLayou
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(tick)
         video.finish()
         super.onDetachedFromWindow()
     }
 
     override fun dispatchDraw(canvas: Canvas) {
+        removeCallbacks(tick)
         // Draw the video first. The SD pass masks it to the TV shape and keeps the arrows in front.
         if (childCount > 0) {
             canvas.drawColor(android.graphics.Color.BLACK)
@@ -383,6 +387,10 @@ internal class ChannelView(context: Context, val menu: ChannelMenu) : FrameLayou
         if (now >= dimAt) {
             canvas.drawARGB((160 * ease((now - dimAt) / 1500f)).toInt(), 0, 0, 0)
         }
-        postInvalidateOnAnimation()
+        val age = now - menu.focusTime
+        val moving = menu.forecast != null || menu.opening || menu.progress(now) > 0f ||
+            age < 430 || age in 2050..2300 || now - dimAt in 0..1500
+        if (moving && !menu.holding) postInvalidateOnAnimation()
+        else postOnAnimationDelayed(tick, if (age in 1800..2049) 2050 - age else 250L)
     }
 }

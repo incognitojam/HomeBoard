@@ -17,7 +17,7 @@ internal class ChannelChrome(private val use24Hour: Boolean) {
     private val ivory = LinearGradient(0f, 0f, WIDTH, 0f, intArrayOf(0xffe4e4e4.toInt(), 0xffeeeeee.toInt(), 0xffe4e4e4.toInt()), null, Shader.TileMode.CLAMP)
     private val metal = gradient(348f, 480f, 0xffcccdd2, 0xffd8d9de, 0xffcecfd6)
     // Only the offset changes during paging. Rasterise the broad soft shadow once.
-    private val lip = createBitmap(720, 144).also { bitmap ->
+    private fun lip() = createBitmap(720, 144).also { bitmap ->
         val edge = Path().apply {
             moveTo(-400f, 348f)
             lineTo(-295f, 348f)
@@ -40,6 +40,15 @@ internal class ChannelChrome(private val use24Hour: Boolean) {
                 for (i in 87..99) drawLine(-360f, i * 4f + 1, 360f, i * 4f + 1, paint)
             }
             drawPath(edge, paint.line(0xff41c0eb, 2f))
+        }
+    }
+    // The lip only translates during a slide. Filter it once at the SD raster size.
+    private val edge = createBitmap(540, 130).also {
+        Canvas(it).apply {
+            translate(-50f, -338f)
+            scale(640f / WIDTH, 468f / HEIGHT)
+            paint.isFilterBitmap = true
+            drawBitmap(lip(), 67f, 336f, paint.fill(0xffffffff))
         }
     }
     private val field = createBitmap(640, 347).also { bitmap ->
@@ -68,7 +77,7 @@ internal class ChannelChrome(private val use24Hour: Boolean) {
     private var time = ""
     private var meridiem = ""
 
-    fun surface(c: Canvas, menu: ChannelMenu, page: Float, millis: Long) = with(c) {
+    fun surface(c: Canvas, menu: ChannelMenu, millis: Long) = with(c) {
         if (minute != millis / 60000) {
             minute = millis / 60000
             dateFormat.timeZone = TimeZone.getDefault()
@@ -89,16 +98,27 @@ internal class ChannelChrome(private val use24Hour: Boolean) {
 
         paint.fill(0xffffffff)
         paint.isFilterBitmap = true
-        for (i in page.toInt() - 1..page.toInt() + 1) {
-            drawBitmap(lip, 67f + (i - page) * 720f, 336f, paint)
-        }
         drawBitmap(field, null, bounds, paint)
+    }
+
+    fun overlay(c: Canvas, menu: ChannelMenu, page: Float, blink: Boolean) = c.withSave {
+        clipRect(0f, 347f, WIDTH, HEIGHT)
+        paint.fill(0xffffffff)
+        withSave {
+            scale(WIDTH / 640f, HEIGHT / 468f)
+            paint.isFilterBitmap = false
+            for (i in page.toInt() - 1..page.toInt() + 1) {
+                drawBitmap(edge, 50f + (i - page) * 720f * 640f / WIDTH, 338f, paint)
+            }
+        }
         for (i in page.toInt()..page.toInt() + 1) withSave {
             // The clock travels farther than the 720px grid. Halfway through the slide
             // the outgoing digits have already cleared the edge of the screen.
             translate(427f + (i - page) * 984f, 0f)
-            if (menu.shortcut == null) clock(millis)
-            else {
+            if (menu.shortcut == null) {
+                clock()
+                if (blink) colon(this, 0f)
+            } else {
                 type.textSize = 29f
                 drawText(if (menu.shortcut == Shortcut.TV) "Live TV" else "Apps", 0f, 384f, type.fill(0xff32b8e8))
             }
@@ -107,7 +127,12 @@ internal class ChannelChrome(private val use24Hour: Boolean) {
         drawText(date, 427f, 435f, type.fill(0xff737477))
     }
 
-    private fun Canvas.clock(millis: Long) {
+    fun colon(canvas: Canvas, x: Float) {
+        canvas.drawCircle(x + 1f, 363f, 2.7f, paint.fill(0xff99999b))
+        canvas.drawCircle(x + 1f, 376f, 2.7f, paint)
+    }
+
+    private fun Canvas.clock() {
         paint.line(0xff99999b, 4.5f)
         paint.strokeCap = Paint.Cap.ROUND
         for (i in 0..3) {
@@ -123,10 +148,6 @@ internal class ChannelChrome(private val use24Hour: Boolean) {
             if (mask and 64 != 0) drawLine(x + 4, 369f, x + 15, 369f, paint)
         }
         paint.strokeCap = Paint.Cap.BUTT
-        if (millis % 1000 < 600) {
-            drawCircle(1f, 363f, 2.7f, paint.fill(0xff99999b))
-            drawCircle(1f, 376f, 2.7f, paint)
-        }
         type.textSize = 20f
         drawText(meridiem, 92f, 387f, type.fill(0xff99999b))
     }

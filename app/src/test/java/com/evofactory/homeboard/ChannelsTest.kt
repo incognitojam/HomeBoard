@@ -290,6 +290,32 @@ class ChannelsTest {
         assertEquals(6, menu.selected)
     }
 
+    @Test fun cachedGridTracksTheAppListWeatherAndClock() {
+        val menu = ChannelMenu()
+        val app = InstalledApp("Video", ComponentName("example.video", "Player"), true)
+        menu.refresh(listOf(app), 0)
+        val renderer = ChannelRenderer(RuntimeEnvironment.getApplication())
+        val bitmap = Bitmap.createBitmap(854, 480, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        fun draw(time: Long = 0) = renderer.draw(canvas, 854, 480, menu, 5000, time)
+        renderer.draw(canvas, 854, 480, menu, 0, 0)
+        draw()
+        val icon = Bitmap.createBitmap(bitmap, 620, 155, 145, 60)
+        menu.refresh(emptyList(), 0)
+        draw()
+        assertFalse(icon.sameAs(Bitmap.createBitmap(bitmap, 620, 155, 145, 60)))
+        menu.refresh(listOf(app), 0)
+        draw()
+        assertTrue(icon.sameAs(Bitmap.createBitmap(bitmap, 620, 155, 145, 60)))
+        val forecast = Bitmap.createBitmap(bitmap, 80, 60, 145, 60)
+        menu.weather = fixture
+        draw()
+        assertFalse(forecast.sameAs(Bitmap.createBitmap(bitmap, 80, 60, 145, 60)))
+        val clock = Bitmap.createBitmap(bitmap, 350, 345, 160, 50)
+        draw(60_000)
+        assertFalse(clock.sameAs(Bitmap.createBitmap(bitmap, 350, 345, 160, 50)))
+    }
+
     @Test fun previewsRunOnceAndSkipDirectlyToTheNewChannel() {
         val menu = ChannelMenu()
         val renderer = ChannelRenderer(RuntimeEnvironment.getApplication())

@@ -22,6 +22,8 @@ internal class ChannelMenu {
     val homeBoard = 1 + stations.size
     private val firstApp = homeBoard + 1
     val size get() = firstApp + apps.size
+    var revision = 0
+        private set
     var weather = loadingForecasts.first()
     val forecastCity = mutableStateOf<Int?>(null)
     var forecast by mutableStateOf<ForecastScreen?>(null)
@@ -78,6 +80,7 @@ internal class ChannelMenu {
 
     fun refresh(installed: List<InstalledApp>, now: Long, restore: String? = null) {
         val key = restore ?: key()
+        revision++
         apps = installed
         val index = (0 until size).firstOrNull { key(it) == key }
         if (index == null) reset(now)

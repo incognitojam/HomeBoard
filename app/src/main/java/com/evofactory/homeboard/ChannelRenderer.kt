@@ -94,10 +94,25 @@ internal class ChannelRenderer(context: Context) {
         setPixels(pixels, 0, width, 0, 0, width, height)
     }
 
+    private var stillPreview: InstalledApp? = null
+    private var stillImage: TileImage? = null
+    private var stillStart = false
+
     fun draw(canvas: Canvas, width: Int, height: Int, menu: ChannelMenu, now: Long, wallTime: Long,
              picture: BannerPicture = BannerPicture.OPENING) {
         if (firstDraw < 0) firstDraw = now
         val t = menu.progress(now)
+        // After the arrows settle, plain app previews can keep presenting the same SD frame.
+        val app = menu.app(menu.selected)
+        val still = app != null && menu.opening && t == 1f && menu.startingAt == null &&
+            menu.bannerAge(now) >= 184 && appOpening(app.key) == null && picture != BannerPicture.VIDEO
+        if (still && stillPreview == app && stillStart == menu.start && stillImage === menu.image(menu.selected)) {
+            present(canvas, width, height)
+            return
+        }
+        stillPreview = if (still) app else null
+        stillImage = if (still) menu.image(menu.selected) else null
+        stillStart = menu.start
         if (menu.selected == FORECAST && (t > 0f || menu.forecast != null)) {
             forecast.clock(wallTime, menu.forecast?.globe, now, menu.weather)
         }
@@ -107,7 +122,7 @@ internal class ChannelRenderer(context: Context) {
             return
         }
         // Match the six-line margins of the widescreen Forecast picture.
-        sd.drawColor(Color.BLACK)
+        if (t == 1f || firstDraw == now) sd.drawColor(Color.BLACK)
         sd.withSave {
             translate(0f, 6f)
             scale(1f, 468f / HEIGHT)
@@ -134,10 +149,19 @@ internal class ChannelRenderer(context: Context) {
         val h = TILE_H + (462f - TILE_H) * zoom
         val seconds = (now % 86400000) / 1000f
         if (t < 1f) sd.withSave {
+            // Avoid sampling the area covered by the opaque centre of the panel.
+            if (t > 0f) clipOutRect(left + w * .08f, top + h * .08f, left + w * .92f, top + h * .92f)
             translate(left, top)
             scale(w / TILE_W, h / TILE_H)
             translate(-x, -y)
-            grid(menu, now, wallTime, seconds, t > 0)
+            if (t == 0f) grid(menu, now, wallTime, seconds, false)
+            else {
+                // The grid moves as one plane behind the growing panel.
+                prepareSurface(menu, wallTime, zooming = true)
+                target.set(0f, 0f, WIDTH, HEIGHT)
+                // Filter lettering while visible. Past this point the backdrop is mostly black.
+                drawBitmap(surface, null, target, if (s < .35f) paint.fill(0xffffffff) else blit)
+            }
         }
         if (t > 0f) sd.withSave {
             drawColor(Color.argb(1f - (1f - s).pow(2.25f), 0f, 0f, 0f))
@@ -187,10 +211,101 @@ internal class ChannelRenderer(context: Context) {
         canvas.drawBitmap(frame, null, target, paint.fill(0xffffffff))
     }
 
+    private fun Canvas.tile(menu: ChannelMenu, index: Int, seconds: Float) {
+        withSave {
+            clipPath(screen)
+            if (index >= menu.size) {
+                target.set(0f, 0f, TILE_W, TILE_H)
+                drawBitmap(emptySlot, null, target, paint.fill(0xffffffff))
+            } else ident(menu, index, seconds)
+        }
+        drawPath(screen, paint.line(0xffb6b6b6, 1.9f))
+    }
+
+    // Two pages share a ring of tile images. Keep the subpixel origin of each
+    // resting slot so small lettering doesn't go through a second resize.
+    private class Slot {
+        val bitmap = createBitmap(132, 96)
+        val canvas = Canvas(bitmap)
+        var index = -1
+        var app: InstalledApp? = null
+        var image: TileImage? = null
+    }
+    private val slots = arrayOfNulls<Slot>(2 * PAGE)
+    private val sx = 640f / WIDTH
+    private val sy = 468f / HEIGHT
+
+    private fun Canvas.cachedTile(menu: ChannelMenu, index: Int, x: Float, y: Float) {
+        val i = index % slots.size
+        val slot = slots[i] ?: Slot().also { slots[i] = it }
+        val app = menu.app(index)
+        val image = menu.image(index)
+        val dx = 2f + (72f + index % 4 * 180f) * sx % 1f
+        val dy = 2f + y * sy % 1f
+        if (slot.index != index || slot.app != app || slot.image !== image) {
+            slot.index = index
+            slot.app = app
+            slot.image = image
+            slot.bitmap.eraseColor(Color.TRANSPARENT)
+            slot.canvas.withSave {
+                translate(dx, dy)
+                scale(sx, sy)
+                tile(menu, index, 0f)
+            }
+        }
+        val left = x - dx / sx
+        val top = y - dy / sy
+        target.set(left, top, left + 132 / sx, top + 96 / sy)
+        drawBitmap(slot.bitmap, null, target, blit)
+    }
+
+    private val blit = Paint().apply { isFilterBitmap = false }
+    private val surface = createBitmap(640, 468).apply { setHasAlpha(false) }
+    private val background = Canvas(surface).apply { scale(sx, sy) }
+    private var surfacePage = -1
+    private var shortcut: Shortcut? = null
+    private var minute = -1L
+    private var colon = false
+
+    private var sliding = false
+    private var omitted = -1
+    private var weather: ForecastData? = null
+    private val images = arrayOfNulls<TileImage>(PAGE)
+    private var revision = -1
+
+    private fun prepareSurface(menu: ChannelMenu, wallTime: Long, zooming: Boolean, slide: Boolean = false) {
+        val blink = zooming && wallTime % 1000 < 600
+        val skip = if (zooming) menu.selected else -1
+        if (slide == sliding && surfacePage == menu.page && shortcut == menu.shortcut && minute == wallTime / 60000 &&
+            colon == blink && omitted == skip && (!zooming || revision == menu.revision &&
+                weather === menu.weather && images.indices.all { images[it] === menu.image(menu.page * PAGE + it) })) return
+        sliding = slide
+        surfacePage = menu.page
+        shortcut = menu.shortcut
+        minute = wallTime / 60000
+        colon = blink
+        omitted = skip
+        chrome.surface(background, menu, wallTime)
+        if (!slide) chrome.overlay(background, menu, menu.page.toFloat(), blink)
+        if (zooming) {
+            revision = menu.revision
+            weather = menu.weather
+            for (i in images.indices) images[i] = menu.image(menu.page * PAGE + i)
+            background.grid(menu, menu.focusTime, wallTime, (menu.focusTime % 86400000) / 1000f, true)
+        }
+    }
+
     private fun Canvas.grid(menu: ChannelMenu, now: Long, wallTime: Long, seconds: Float, zooming: Boolean) {
-        val page = menu.pagePosition(now)
+        val page = if (zooming) menu.page.toFloat() else menu.pagePosition(now)
         val age = now - menu.focusTime
-        chrome.surface(this, menu, page, wallTime)
+        if (!zooming) {
+            prepareSurface(menu, wallTime, zooming = false, slide = page != menu.page.toFloat())
+            target.set(0f, 0f, WIDTH, HEIGHT)
+            drawBitmap(surface, null, target, blit)
+            if (page != menu.page.toFloat()) {
+                chrome.overlay(this, menu, page, wallTime % 1000 < 600)
+            } else if (menu.shortcut == null && wallTime % 1000 < 600) chrome.colon(this, 427f)
+        }
         val first = maxOf(0, page.toInt() - 1)
         val last = minOf(menu.lastPage, page.toInt() + 2)
         for (p in first..last) {
@@ -206,20 +321,18 @@ internal class ChannelRenderer(context: Context) {
                         index == menu.previous -> 1f - ease(age / 330f)
                         else -> 0f
                     }
+                    val y = 41f + row * 101f
+                    if (focus == 0f && index != FORECAST) {
+                        cachedTile(menu, index, x, y)
+                        continue
+                    }
                     withSave {
-                        translate(x, 41f + row * 101f)
+                        translate(x, y)
                         if (focus > 0) {
                             val grow = 1f + focus * (.018f + .016f * sin(ease(age / 200f) * Math.PI).toFloat())
                             scale(grow, grow, 85.5f, 46f)
                         }
-                        withSave {
-                            clipPath(screen)
-                            if (index >= menu.size) {
-                                target.set(0f, 0f, TILE_W, TILE_H)
-                                drawBitmap(emptySlot, null, target, paint.fill(0xffffffff))
-                            } else ident(menu, index, seconds)
-                        }
-                        drawPath(screen, paint.line(0xffb6b6b6, 1.9f))
+                        tile(menu, index, seconds)
                         if (focus > 0f) {
                             paint.line(0xff3bc5fa, 8f).alpha = (64 * focus).toInt()
                             drawPath(screen, paint)
