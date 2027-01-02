@@ -10,13 +10,18 @@ import android.provider.Settings
 import android.view.KeyEvent
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
@@ -77,7 +82,10 @@ internal class Channels(
     }
 
     @Composable
-    fun Content(visible: List<InstalledApp>?, connection: HaConnection, weather: String?) {
+    fun Content(
+        visible: List<InstalledApp>?, connection: HaConnection, weather: String?,
+        overview: DashboardOverview?, configured: Boolean,
+    ) {
         BackHandler {
             if (LivePlayback.session != null) closePlayer()
             else if (!wakeMenu()) back()
@@ -106,10 +114,24 @@ internal class Channels(
                 loadBanners()
             }
         }
-        AndroidView(factory = { board }, modifier = Modifier.fillMaxSize())
+        LaunchedEffect(menu.messages) {
+            val target = if (menu.messages) 1f else 0f
+            if (board.slide.value != target) board.slide.animateTo(target, tween(360))
+        }
+        AndroidView(factory = { board }, modifier = Modifier.fillMaxSize().offset {
+            IntOffset(0, -(board.height * board.slide.value).toInt())
+        })
+        MessageBoard(board, overview, connection, configured, prefs, audio)
+    }
+
+    private fun closeMessages() {
+        menu.messages = false
+        board.invalidate()
+        audio.play(Cue.BACK)
     }
 
     private fun back() {
+        if (menu.messages) return closeMessages()
         if (menu.forecast != null) return input(KeyEvent.KEYCODE_BACK, false)
         val leavingPreview = menu.opening || menu.shortcut != null
         val cancellingStart = menu.startingAt != null
@@ -122,6 +144,7 @@ internal class Channels(
         if (fromMenu && destination != null) returnCue = Cue.BOOT
         wakeMenu()
         if (LivePlayback.session != null) return closePlayer()
+        if (menu.messages) return closeMessages()
         if (destination != null || menu.returning && menu.progress(uptimeMillis()) > 0) return
         val now = uptimeMillis()
         when {
@@ -280,6 +303,10 @@ internal class Channels(
     }
 
     private fun input(code: Int, repeated: Boolean) {
+        if (menu.messages) {
+            if (board.messageKey?.invoke(code, repeated) == true) closeMessages()
+            return
+        }
         menu.forecast?.let { screen ->
             val depth = screen.depth
             val page = screen.globe?.detail?.page ?: screen.page
@@ -310,6 +337,7 @@ internal class Channels(
         menu.press(code, uptimeMillis(), repeated, switchHome, ::openSettings, ::startChannel)
         if (page != menu.page) loadBanners()
         val cue = when {
+            menu.messages -> Cue.OPEN
             pending != menu.startingAt -> Cue.START
             preview != menu.opening -> if (menu.opening) Cue.OPEN else Cue.BACK
             page != menu.page -> Cue.PAGE
@@ -375,16 +403,18 @@ internal class ChannelView(context: Context, val menu: ChannelMenu) : FrameLayou
         onReturn?.invoke()
         onReturn = null
     }
+    val slide = Animatable(0f)
+    var messageKey: ((Int, Boolean) -> Boolean)? = null
     var active = false
     private val tick = Runnable { invalidate() }
     private val idleMs = 5 * 60_000L
-    private var dimAt = uptimeMillis() + idleMs
+    val dimAt = mutableLongStateOf(uptimeMillis() + idleMs)
 
     fun wake(): Boolean {
         val now = uptimeMillis()
         invalidate()
-        val dimmed = now >= dimAt
-        dimAt = now + idleMs
+        val dimmed = now >= dimAt.longValue
+        dimAt.longValue = now + idleMs
         return dimmed
     }
 
@@ -414,7 +444,12 @@ internal class ChannelView(context: Context, val menu: ChannelMenu) : FrameLayou
         if (!menu.holding) HomeOverrideService.uncoverGrid?.let { post(it) }
         beginReturn()
         val now = uptimeMillis()
+        if (menu.messages) {
+            renderer.present(canvas, width, height)
+            return
+        }
         renderer.draw(canvas, width, height, menu, now, System.currentTimeMillis(), video.picture)
+        val dimAt = dimAt.longValue
         if (now >= dimAt) {
             canvas.drawARGB((160 * ease((now - dimAt) / 1500f)).toInt(), 0, 0, 0)
         }

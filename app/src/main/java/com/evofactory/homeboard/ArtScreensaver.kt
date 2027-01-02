@@ -373,7 +373,9 @@ internal fun skyLine(weather: HaEntity, hourly: List<HaForecast>, rainEntity: Ha
     }
 }
 
-internal class ScreensaverNotice(val symbol: String, val text: String, val color: Color)
+internal data class ScreensaverNotice(val symbol: String, val value: String, val color: Color, val name: String = "") {
+    val text get() = if (name.isEmpty()) value else "$name  $value"
+}
 
 /** The Home layout's notices, then the heating button while it's lit, then the summary while it's shown */
 internal fun screensaverNotices(board: DashboardOverview, connection: HaConnection): List<ScreensaverNotice> {
@@ -381,7 +383,7 @@ internal fun screensaverNotices(board: DashboardOverview, connection: HaConnecti
     val heating = board.heating?.reading?.takeIf { it.color(connection, neutral) != neutral }
     return (board.notices + listOfNotNull(heating)).map {
         val name = it.name ?: connection.entities[it.id]?.name.orEmpty()
-        ScreensaverNotice(it.symbol(connection), "$name  ${it.value(connection)}", it.color(connection, OverviewAccent))
+        ScreensaverNotice(it.symbol(connection), it.value(connection), it.color(connection, OverviewAccent), name)
     } + listOfNotNull(board.summary?.let { ScreensaverNotice(it.symbol(connection), it.value(connection), it.color(connection)) })
 }
 

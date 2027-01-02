@@ -20,6 +20,10 @@ class LauncherPrefs(context: Context) {
         get() = prefs.getString("channel_return", null)
         set(value) = prefs.edit { putString("channel_return", value) }
 
+    var seenMessages: Set<String>
+        get() = prefs.getStringSet("seen_messages", null).orEmpty()
+        set(value) = prefs.edit { putStringSet("seen_messages", value) }
+
     var forecastCity: String?
         get() = prefs.getString("forecast_city", null)
         set(value) = prefs.edit { putString("forecast_city", value) }

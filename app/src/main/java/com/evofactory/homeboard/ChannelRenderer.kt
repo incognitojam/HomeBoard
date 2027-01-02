@@ -263,6 +263,7 @@ internal class ChannelRenderer(context: Context) {
     private val surface = createBitmap(640, 468).apply { setHasAlpha(false) }
     private val background = Canvas(surface).apply { scale(sx, sy) }
     private var surfacePage = -1
+    private var unread = false
     private var shortcut: Shortcut? = null
     private var minute = -1L
     private var colon = false
@@ -276,11 +277,12 @@ internal class ChannelRenderer(context: Context) {
     private fun prepareSurface(menu: ChannelMenu, wallTime: Long, zooming: Boolean, slide: Boolean = false) {
         val blink = zooming && wallTime % 1000 < 600
         val skip = if (zooming) menu.selected else -1
-        if (slide == sliding && surfacePage == menu.page && shortcut == menu.shortcut && minute == wallTime / 60000 &&
+        if (slide == sliding && surfacePage == menu.page && shortcut == menu.shortcut && unread == menu.unread && minute == wallTime / 60000 &&
             colon == blink && omitted == skip && (!zooming || revision == menu.revision &&
                 weather === menu.weather && images.indices.all { images[it] === menu.image(menu.page * PAGE + it) })) return
         sliding = slide
         surfacePage = menu.page
+        unread = menu.unread
         shortcut = menu.shortcut
         minute = wallTime / 60000
         colon = blink

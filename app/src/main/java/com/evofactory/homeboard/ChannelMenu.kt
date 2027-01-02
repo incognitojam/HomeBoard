@@ -13,7 +13,7 @@ internal const val START_MS = 2050L
 internal const val START_FADE_MS = 333L
 internal const val FORECAST = 0
 
-internal enum class Shortcut { Settings, Apps }
+internal enum class Shortcut { Settings, Messages }
 
 /** The highlighted slot is also the destination of the return animation. */
 internal class ChannelMenu {
@@ -34,6 +34,8 @@ internal class ChannelMenu {
     val lastPage get() = (size - 1) / PAGE
     var shortcut: Shortcut? = null
         private set
+    var messages by mutableStateOf(false)
+    var unread = false
     var focusTime = 0L
         private set
     var start = true
@@ -85,7 +87,7 @@ internal class ChannelMenu {
         apps = installed
         val settingsSlot = restore?.takeIf { it.startsWith("settings:") }?.substringAfter(':')?.toIntOrNull()
         val index = settingsSlot?.coerceIn(0, size - 1) ?: (0 until size).firstOrNull { key(it) == key }
-        if (index == null) reset(now)
+        if (index == null && !messages) reset(now)
         selected = index ?: selected.coerceAtMost(size - 1)
         if (settingsSlot != null) shortcut = Shortcut.Settings
         pageTime = -10000L
@@ -102,6 +104,7 @@ internal class ChannelMenu {
         closedAt = -10000L
         cancelledFade = 0f
         startingAt = null
+        messages = false
         shortcut = null
         focusTime = now
     }
@@ -223,12 +226,9 @@ internal class ChannelMenu {
         if (shortcut != null) {
             when {
                 ok && shortcut == Shortcut.Settings -> settings()
-                ok -> {
-                    select(firstApp, now)
-                    shortcut = null
-                }
+                ok -> messages = true
                 left -> shortcut = Shortcut.Settings
-                right -> shortcut = Shortcut.Apps
+                right -> shortcut = Shortcut.Messages
                 code == KEYCODE_DPAD_UP -> shortcut = null
             }
             return
@@ -253,7 +253,7 @@ internal class ChannelMenu {
             code == KEYCODE_DPAD_UP && row > 0 -> select(selected - 4, now)
             code == KEYCODE_DPAD_DOWN -> {
                 if (row < 2 && selected - col + 4 < size) select(minOf(selected + 4, size - 1), now)
-                else shortcut = if (col < 2) Shortcut.Settings else Shortcut.Apps
+                else shortcut = if (col < 2) Shortcut.Settings else Shortcut.Messages
             }
         }
     }

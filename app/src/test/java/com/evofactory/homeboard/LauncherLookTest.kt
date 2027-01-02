@@ -20,12 +20,16 @@ import android.view.KeyEvent.*
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.AndroidUiFrameClock
 import androidx.compose.ui.platform.WindowRecomposerPolicy
 import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.core.view.descendants
 import kotlinx.coroutines.Dispatchers
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -229,7 +233,7 @@ class LauncherLookTest {
         }
     }
 
-    @Test fun settingsAndAppsAreReachableWithoutAnyApps() {
+    @Test fun settingsAndMessagesAreReachableWithoutAnyApps() {
         installSettings()
         prefs.hidden = listOf(app.packageName)
         start().use {
@@ -239,7 +243,7 @@ class LauncherLookTest {
             repeat(2) { activity.press(KEYCODE_DPAD_DOWN) }
             assertEquals(Shortcut.Settings, menu.shortcut)
             activity.press(KEYCODE_DPAD_RIGHT)
-            assertEquals(Shortcut.Apps, menu.shortcut)
+            assertEquals(Shortcut.Messages, menu.shortcut)
             activity.press(KEYCODE_DPAD_LEFT)
             assertEquals(Shortcut.Settings, menu.shortcut)
         }
@@ -301,6 +305,132 @@ class LauncherLookTest {
                 it.get().checkSettingsReturn(true)
                 assertNull(overlay)
             }
+        }
+    }
+
+    @Test fun messageBoardWithoutHomeAssistant() {
+        prefs.channels = true
+        start().use {
+            val activity = it.get()
+            activity.frame()
+            advance(500)
+            repeat(2) { activity.press(KEYCODE_DPAD_DOWN) }
+            activity.press(KEYCODE_DPAD_RIGHT)
+            val selected = activity.frame()
+            activity.press(KEYCODE_DPAD_CENTER)
+            advance(500)
+            assertTrue(activity.board!!.menu.messages)
+            assertFalse(selected.sameAs(activity.frame()))
+            it.newIntent(home)
+            advance(500)
+            assertFalse(activity.board!!.menu.messages)
+            assertEquals(Shortcut.Messages, activity.board!!.menu.shortcut)
+        }
+    }
+
+    @Test fun messageBoardTracksChangesAcrossVisits() {
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(60_000, 0) }
+        prefs.channels = true
+        val connection = HaConnection().apply { status = HaStatus.Connected }
+        val card = SensorCard("", "", emptyList())
+        val washer = Reading("sensor.washer", "Dishwasher", "mdi:dishwasher")
+        val parcel = Reading("sensor.parcel", "Parcel", "mdi:package-variant")
+        val match = Reading("sensor.match", "Home match", "mdi:soccer")
+        val summary = Reading("sensor.summary", null, "mdi:recycle")
+        fun overview(vararg notices: Reading, collection: Reading? = null) = DashboardOverview(
+            "weather.demo", null, null, null, "sensor.way", null, emptyList(), emptyList(),
+            null, collection, emptyList(), notices.toList(), card, card,
+        )
+        val dashboard = mutableStateOf(overview())
+        fun update(reading: Reading, text: String, color: String = "#8de1bf") {
+            connection.entities[reading.id] = HaEntity(reading.id, text, JSONObject().put("homeboard_icon_color", color))
+            advance(120)
+        }
+        fun MainActivity.bind() {
+            setContent {
+                Box { channels!!.Content(emptyList(), connection, null, dashboard.value, true) }
+            }
+            advance(500)
+            frame()
+            advance(500)
+        }
+        start().use { controller ->
+            val activity = controller.get()
+            activity.bind()
+            val menu = activity.board!!.menu
+            val rest = activity.frame()
+            update(washer, "5 min")
+            dashboard.value = overview(washer)
+            advance(150)
+            assertTrue(menu.unread)
+            assertFalse(rest.sameAs(activity.frame()))
+            repeat(2) { activity.press(KEYCODE_DPAD_DOWN) }
+            activity.press(KEYCODE_DPAD_RIGHT)
+            assertEquals(Shortcut.Messages, menu.shortcut)
+            activity.press(KEYCODE_DPAD_CENTER)
+            advance(500)
+            assertTrue(menu.messages)
+            assertFalse(menu.unread)
+            val one = activity.frame()
+            update(washer, "4 min")
+            assertFalse(one.sameAs(activity.frame()))
+            activity.press(KEYCODE_DPAD_CENTER)
+            assertTrue(menu.messages)
+            activity.onBackPressedDispatcher.onBackPressed()
+            advance(500)
+            assertFalse(menu.messages)
+            assertEquals(Shortcut.Messages, menu.shortcut)
+            update(washer, "3 min")
+            assertFalse(menu.unread)
+            update(parcel, "DPD · Today 13:04–14:04", "#ffa677")
+            dashboard.value = overview(washer, parcel)
+            advance(150)
+            assertTrue(menu.unread)
+            activity.press(KEYCODE_DPAD_CENTER)
+            advance(450)
+            controller.newIntent(home)
+            advance(450)
+            assertFalse(menu.messages)
+            assertEquals(Shortcut.Messages, menu.shortcut)
+            update(parcel, "DPD · Delivered 13:27", "#ffa677")
+            assertTrue(menu.unread)
+            activity.press(KEYCODE_DPAD_CENTER)
+            advance(450)
+            dashboard.value = overview()
+            advance(150)
+            val empty = activity.frame()
+            val now = System.currentTimeMillis() / 1000
+            connection.entities["sensor.way"] = HaEntity("sensor.way", "travelling", JSONObject("""
+                {"travellers":[{"name":"Robin","text":"On the way home","latitude":1,"longitude":2,"seen":$now,"eta":${now + 900}}]}
+            """))
+            update(summary, "Recycling · Tomorrow")
+            dashboard.value = overview(washer, parcel, collection = summary)
+            advance(300)
+            assertFalse(empty.sameAs(activity.frame()))
+            update(match, "Rovers vs United · Kick-off at 19:30. The roads around the ground will be closed for an hour before the match. Allow extra time for the journey home.", "#ffe178")
+            dashboard.value = overview(match, washer, parcel, collection = summary)
+            advance(250)
+            val many = activity.frame()
+            activity.press(KEYCODE_DPAD_DOWN)
+            advance(350)
+            assertFalse(many.sameAs(activity.frame()))
+            activity.press(KEYCODE_DPAD_UP)
+            advance(350)
+            activity.press(KEYCODE_DPAD_RIGHT)
+            advance(150)
+            activity.press(KEYCODE_DPAD_CENTER)
+            advance(500)
+            assertFalse(menu.messages)
+            assertEquals(Shortcut.Messages, menu.shortcut)
+            assertFalse(menu.unread)
+            assertEquals(5, prefs.seenMessages.size)
+            assertFalse(prefs.seenMessages.toString().contains("Robin"))
+        }
+        start().use {
+            it.get().bind()
+            assertFalse(it.get().board!!.menu.unread)
+            update(washer, "Finished")
+            assertTrue(it.get().board!!.menu.unread)
         }
     }
 
