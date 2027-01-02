@@ -226,7 +226,8 @@ internal fun Overview(
             }
             Box(Modifier.weight(if (wayShown) 26f else 31f)) { OverviewLights(board.switches, connection, up, entry, if (energyOpens) overviewFocus.energy else heatingButton) }
         }
-        Box(Modifier.fillMaxWidth().heightIn(min = 40.dp, max = 60.dp), contentAlignment = Alignment.Center) {
+        // The tiles' room above is part of the gap this is in the middle of
+        Box(Modifier.fillMaxWidth().heightIn(min = 40.dp, max = 60.dp).offset(y = TileGrowRoom / 2), contentAlignment = Alignment.Center) {
             val status = haStatusMessage(connection)
             if (status != null) {
                 Text(status, style = HomeBody)
